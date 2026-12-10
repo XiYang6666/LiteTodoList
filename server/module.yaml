@@ -1,0 +1,23 @@
+product: jvm/app
+
+dependencies:
+  - //core
+  - io.ktor:ktor-server-netty
+  - io.ktor:ktor-server-auth
+  - io.ktor:ktor-server-body-limit
+  - io.ktor:ktor-server-call-logging
+  - io.ktor:ktor-server-content-negotiation
+  - io.ktor:ktor-serialization-kotlinx-json
+  - org.slf4j:slf4j-simple:2.0.20: runtime-only
+
+test-dependencies:
+  - io.ktor:ktor-server-test-host
+
+settings:
+  ktor:
+    enabled: true
+    version: 3.6.2
+  kotlin:
+    serialization:
+      enabled: true
+      version: 1.13.0

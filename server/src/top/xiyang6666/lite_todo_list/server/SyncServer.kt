@@ -1,0 +1,98 @@
+package top.xiyang6666.lite_todo_list.server
+
+import kotlinx.datetime.LocalDateRange
+import kotlinx.datetime.TimeZone
+import kotlinx.serialization.Serializable
+import top.xiyang6666.lite_todo_list.core.sync.CalendarSnapshot
+import top.xiyang6666.lite_todo_list.core.sync.OperationResult
+import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.sync.StateStore
+import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
+import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
+import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
+import top.xiyang6666.lite_todo_list.core.sync.VersionedRecord
+import top.xiyang6666.lite_todo_list.core.sync.buildCalendarSnapshot
+import kotlin.time.Clock
+import kotlin.uuid.Uuid
+
+@Serializable
+data class ServerState(val accounts: Map<String, AccountState> = emptyMap())
+
+@Serializable
+data class AccountState(
+    val records: Map<String, VersionedRecord> = emptyMap(),
+    val changes: List<VersionedRecord> = emptyList(),
+    val receipts: Map<Uuid, OperationReceipt> = emptyMap(),
+)
+
+@Serializable
+data class OperationReceipt(val operation: SyncOperation, val result: OperationResult)
+
+class SyncServer(
+    private val store: StateStore<ServerState>,
+    private val clock: Clock = Clock.System,
+) {
+    fun calendarSnapshot(accountId: String, dates: LocalDateRange, zone: TimeZone? = null): CalendarSnapshot {
+        require(accountId.isNotBlank())
+        val account = store.read().accounts[accountId] ?: AccountState()
+        return buildCalendarSnapshot(account.records.values, dates, zone, clock.now())
+    }
+
+    fun exchange(accountId: String, request: SyncRequest): SyncResponse {
+        require(accountId.isNotBlank())
+        val cursor = request.cursor
+        val operation = request.operation
+        val account = if (operation == null) {
+            store.read().accounts[accountId] ?: AccountState()
+        } else {
+            store.update { state ->
+                val current = state.accounts[accountId] ?: AccountState()
+                validateCursor(cursor, current)
+                state.copy(accounts = state.accounts + (accountId to apply(current, operation)))
+            }.accounts.getValue(accountId)
+        }
+
+        validateCursor(cursor, account)
+        val records = if (cursor == null) account.records.values.toList()
+                      else account.changes.drop(cursor.toInt())
+        return SyncResponse(account.changes.size.toLong(), records, operation?.let {
+            account.receipts.getValue(it.operationId).result
+        })
+    }
+
+    private fun validateCursor(cursor: Long?, account: AccountState) {
+        require(cursor == null || cursor in 0L..account.changes.size.toLong()) { "Invalid sync cursor" }
+    }
+
+    private fun apply(account: AccountState, operation: SyncOperation): AccountState {
+        val receipt = account.receipts[operation.operationId]
+        if (receipt != null) {
+            require(receipt.operation == operation) { "An operation ID cannot be reused for a different operation" }
+            return account
+        }
+
+        val current = account.records[operation.key]
+        if (operation.baseVersion != current?.version) {
+            return account.withReceipt(operation, OperationResult.Conflict)
+        }
+        val previousTemplate = current?.value as? RecordValue.Template
+        if (previousTemplate != null) {
+            val template = requireNotNull(operation.value as? RecordValue.Template) {
+                "Stop the template to retain its history"
+            }
+            val previous = previousTemplate.history.revisions
+            require(template.history.revisions.size > previous.size &&
+                template.history.revisions.take(previous.size) == previous) { "Template history is append-only" }
+        }
+        val record = VersionedRecord(
+            operation.recordId, (current?.version ?: 0) + 1, clock.now(), operation.value,
+        )
+        return account.copy(
+            records = account.records + (record.key to record),
+            changes = account.changes + record,
+        ).withReceipt(operation, OperationResult.Applied(record.version))
+    }
+
+    private fun AccountState.withReceipt(operation: SyncOperation, result: OperationResult): AccountState =
+        copy(receipts = receipts + (operation.operationId to OperationReceipt(operation, result)))
+}

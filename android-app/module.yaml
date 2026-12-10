@@ -1,0 +1,15 @@
+product: android/app
+
+dependencies:
+  - //core
+  - $compose.foundation
+  - $compose.material3
+  - androidx.activity:activity-compose:1.12.4
+  - androidx.lifecycle:lifecycle-viewmodel:2.10.0
+  - androidx.lifecycle:lifecycle-runtime-compose:2.10.0
+
+settings:
+  compose: enabled
+  android:
+    applicationId: top.xiyang6666.lite_todo_list.android
+    minSdk: 26

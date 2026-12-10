@@ -1,0 +1,84 @@
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import top.xiyang6666.lite_todo_list.core.model.CalendarSelector
+import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
+import top.xiyang6666.lite_todo_list.core.model.Event
+import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
+import top.xiyang6666.lite_todo_list.core.model.EventOccurrence
+import top.xiyang6666.lite_todo_list.core.model.EventRecord
+import top.xiyang6666.lite_todo_list.core.model.Frequency
+import top.xiyang6666.lite_todo_list.core.model.Recurrence
+import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
+import top.xiyang6666.lite_todo_list.core.model.RecurrenceRule
+import top.xiyang6666.lite_todo_list.core.model.occurrences
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
+
+class RecurrenceTest {
+    @Test
+    fun combinesGroupsAndRulesAndDeduplicatesOccurrences() {
+        val from = LocalDate(2026, 12, 1)
+        val through = LocalDate(2026, 12, 16)
+        val dates = from..through
+        val rule = Recurrence(listOf(
+            RecurrenceCondition(listOf(
+                RecurrenceRule.Include(CalendarSelector.Every(2, Frequency.WEEK)),
+                RecurrenceRule.Include(CalendarSelector.DaysOfWeek(setOf(DayOfWeek.WEDNESDAY))),
+                RecurrenceRule.Exclude(CalendarSelector.DaysOfMonth(setOf(2))),
+            )),
+            RecurrenceCondition(listOf(RecurrenceRule.Include(CalendarSelector.DaysOfMonth(setOf(12, 16))))),
+        ))
+        val slots = EventDaySchedule.TimeSlots(listOf(
+            DayTimeSlot(LocalTime(9, 0), 1.hours),
+            DayTimeSlot(LocalTime(15, 0), 1.hours),
+        ))
+        val timed = EventRecord(dates, slots, rule)
+        val allDay = EventRecord(dates, EventDaySchedule.AllDay, rule)
+        val event = Event("Training", "", listOf(timed, allDay, timed), "Asia/Shanghai")
+
+        val instances = event.occurrences(dates)
+        assertEquals(List(3) { LocalDate(2026, 12, 12) } + List(3) { through }, instances.map { it.date })
+        assertEquals(listOf("2026-12-12T01:00:00Z", "2026-12-12T07:00:00Z",
+            "2026-12-16T01:00:00Z", "2026-12-16T07:00:00Z"),
+            instances.filterIsInstance<EventOccurrence.Timed>().map { it.start.toString() })
+    }
+
+    @Test
+    fun monthsWithoutRequestedDayAreSkipped() {
+        val dates = LocalDate(2028, 1, 30)..LocalDate(2028, 3, 31)
+        val recurrence = Recurrence(listOf(
+            RecurrenceCondition(listOf(RecurrenceRule.Include(CalendarSelector.DaysOfMonth(setOf(31))))),
+        ))
+        val event = Event("Month end", "", listOf(EventRecord(dates, EventDaySchedule.AllDay, recurrence)))
+        assertEquals(listOf(LocalDate(2028, 1, 31), dates.endInclusive), event.occurrences(dates).map { it.date })
+    }
+
+    @Test
+    fun daylightSavingGapsAreSkippedAndOverlapsUseEarlierInstant() {
+        val gap = LocalDate(2026, 3, 8)
+        val overlap = LocalDate(2026, 11, 1)
+        fun occurrence(date: LocalDate, time: LocalTime): List<EventOccurrence> {
+            val schedule = EventDaySchedule.TimeSlots(listOf(DayTimeSlot(time, 1.hours)))
+            val event = Event("Clock change", "",
+                listOf(EventRecord(date..date, schedule, Recurrence.Daily)), "America/New_York")
+            return event.occurrences(date..date)
+        }
+
+        assertTrue(occurrence(gap, LocalTime(2, 30)).isEmpty())
+        val earlier = occurrence(overlap, LocalTime(1, 30)).single() as EventOccurrence.Timed
+        assertEquals(Instant.parse("2026-11-01T05:30:00Z"), earlier.start)
+    }
+
+    @Test
+    fun malformedRulesAndSlotsAreRejected() {
+        assertFailsWith<IllegalArgumentException> { Recurrence(emptyList()) }
+        assertFailsWith<IllegalArgumentException> { RecurrenceCondition(emptyList()) }
+        assertFailsWith<IllegalArgumentException> { CalendarSelector.Every(0, Frequency.DAY) }
+        assertFailsWith<IllegalArgumentException> { DayTimeSlot(LocalTime(23, 0), 2.hours) }
+    }
+}

@@ -1,0 +1,158 @@
+package top.xiyang6666.lite_todo_list.core.sync
+
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateRange
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.Serializable
+import top.xiyang6666.lite_todo_list.core.model.Event
+import top.xiyang6666.lite_todo_list.core.model.EventOccurrence
+import top.xiyang6666.lite_todo_list.core.model.Todo
+import top.xiyang6666.lite_todo_list.core.model.TodoStatus
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
+import top.xiyang6666.lite_todo_list.core.model.occurrences
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+@Serializable
+data class CalendarSnapshot(
+    val from: LocalDate,
+    val to: LocalDate,
+    val zone: String,
+    val generatedAt: Instant,
+    val events: List<CalendarEvent>,
+    val todos: List<CalendarTodo>,
+)
+
+@Serializable
+data class CalendarEvent(
+    val eventId: Uuid,
+    val title: String,
+    val date: LocalDate,
+    val start: Instant? = null,
+    val endExclusive: Instant? = null,
+    val description: String = "",
+)
+
+@Serializable
+data class CalendarTodo(
+    val id: String,
+    val title: String,
+    val deadline: Instant,
+    val status: TodoStatus,
+    val publishAt: Instant? = null,
+    val description: String = "",
+)
+
+/** Projects one account's current protocol records into a device calendar snapshot. */
+fun buildCalendarSnapshot(
+    records: Collection<VersionedRecord>,
+    dates: LocalDateRange,
+    zone: TimeZone?,
+    generatedAt: Instant,
+): CalendarSnapshot = projectCalendarSnapshot(
+    records.mapNotNull { record -> record.value?.let { record.id to it } },
+    dates, zone, generatedAt,
+)
+
+internal fun projectCalendarSnapshot(
+    records: Collection<Pair<Uuid, RecordValue>>,
+    dates: LocalDateRange,
+    zone: TimeZone?,
+    generatedAt: Instant,
+): CalendarSnapshot {
+    require(!dates.isEmpty()) { "The snapshot date range cannot be empty" }
+    val settings = records.firstNotNullOfOrNull { (_, value) -> value as? RecordValue.Settings }
+    val displayZone = zone ?: TimeZone.of(settings?.defaultZoneId ?: "UTC")
+    val window = CalendarWindow(dates, displayZone)
+    val events = mutableListOf<CalendarEvent>()
+    val todos = mutableMapOf<String, CalendarTodo>()
+
+    for ((id, value) in records) {
+        when (value) {
+            is RecordValue.Activity -> events.addAll(window.events(id, value.event))
+            is RecordValue.Task -> if (window.includes(value.todo)) {
+                val key = id.toString()
+                todos[key] = value.todo.snapshot(key)
+            }
+            is RecordValue.Template -> window.addOccurrences(id, value.history, todos)
+            else -> Unit
+        }
+    }
+    // A stored instance takes precedence over the generated instance, including its original dates.
+    for ((_, value) in records) {
+        val occurrence = (value as? RecordValue.Occurrence)?.occurrence ?: continue
+        val key = occurrence.id.recordKey()
+        if (window.includes(occurrence.todo)) {
+            todos[key] = occurrence.todo.snapshot(key)
+        } else {
+            todos.remove(key)
+        }
+    }
+
+    return CalendarSnapshot(
+        dates.start, dates.endInclusive, displayZone.id, generatedAt,
+        events.sortedWith(compareBy({ it.date }, { it.start }, { it.eventId.toString() })),
+        todos.values.sortedWith(compareBy({ it.deadline }, { it.id })),
+    )
+}
+
+private class CalendarWindow(private val dates: LocalDateRange, private val zone: TimeZone) {
+    private val start = dates.start.atStartOfDayIn(zone)
+    private val endExclusive = dates.endInclusive.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
+
+    fun includes(todo: Todo): Boolean =
+        todo.deadline in start..<endExclusive || todo.publishAt?.let { it in start..<endExclusive } == true
+
+    fun events(eventId: Uuid, event: Event): List<CalendarEvent> {
+        val candidates = event.zoneId?.let { sourceDates(TimeZone.of(it)) }?.let { source ->
+            minOf(dates.start, source.start.minus(1, DateTimeUnit.DAY))..maxOf(dates.endInclusive, source.endInclusive)
+        } ?: dates
+        return event.occurrences(candidates).mapNotNull { occurrence ->
+            when (occurrence) {
+                is EventOccurrence.AllDay -> if (occurrence.date in dates) {
+                    CalendarEvent(eventId, event.title, occurrence.date, description = event.description)
+                } else null
+                is EventOccurrence.Timed -> if (start < endExclusive &&
+                    occurrence.start < endExclusive && occurrence.endExclusive > start) {
+                    val displayDate = maxOf(dates.start, occurrence.start.toLocalDateTime(zone).date)
+                    CalendarEvent(eventId, event.title, displayDate,
+                        occurrence.start, occurrence.endExclusive, event.description)
+                } else null
+            }
+        }
+    }
+
+    fun addOccurrences(id: Uuid, history: TodoTemplateHistory, todos: MutableMap<String, CalendarTodo>) {
+        if (start >= endExclusive) return
+        for ((index, revision) in history.revisions.withIndex()) {
+            val template = revision.template ?: continue
+            val templateZone = TimeZone.of(template.zoneId)
+            val nextRevision = history.revisions.getOrNull(index + 1)?.effectiveAt
+            // Expand publication and deadline windows separately so a long deadline interval stays bounded.
+            val publicationDates = sourceDates(templateZone)
+            val deadlineDates = sourceDates(templateZone, template.deadlineAfter)
+            val occurrences = revision.occurrences(id, publicationDates, nextRevision) +
+                revision.occurrences(id, deadlineDates, nextRevision)
+            for (occurrence in occurrences) {
+                if (includes(occurrence.todo)) {
+                    val key = occurrence.id.recordKey()
+                    todos[key] = occurrence.todo.snapshot(key)
+                }
+            }
+        }
+    }
+
+    private fun sourceDates(sourceZone: TimeZone, offset: Duration = Duration.ZERO): LocalDateRange =
+        (start - offset).toLocalDateTime(sourceZone).date..
+            (endExclusive - 1.nanoseconds - offset).toLocalDateTime(sourceZone).date
+}
+
+private fun Todo.snapshot(id: String): CalendarTodo =
+    CalendarTodo(id, title, deadline, status, publishAt, description)
