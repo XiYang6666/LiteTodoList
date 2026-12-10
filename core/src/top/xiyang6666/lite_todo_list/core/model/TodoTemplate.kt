@@ -34,10 +34,7 @@ data class TodoTemplate(
     internal fun publications(dates: LocalDateRange): Sequence<Pair<LocalDate, Instant>> = sequence {
         val zone = TimeZone.of(zoneId)
         for (rule in rules) {
-            val first = maxOf(dates.start, rule.dateRange.start)
-            val last = minOf(dates.endInclusive, rule.dateRange.endInclusive)
-            for (date in first..last) {
-                if (!rule.recurrence.matches(date, rule.dateRange.start)) continue
+            for (date in rule.recurrence.matchingDates(rule.dateRange, dates)) {
                 for (time in rule.times) {
                     val instant = LocalDateTime(date, time).scheduledInstant(zone) ?: continue
                     yield(date to instant)
@@ -100,6 +97,23 @@ data class TodoTemplateHistory(val revisions: List<TodoTemplateRevision>) {
         // A publication at the edit instant belongs to the previous revision.
         val effectiveAt = maxOf(now, revisions.last().effectiveAt) + 1.nanoseconds
         return TodoTemplateHistory(revisions + TodoTemplateRevision(effectiveAt, template))
+    }
+
+    /** Retains the server's history and reapplies each revision from the divergent local suffix. */
+    internal fun rebaseOnto(remote: TodoTemplateHistory, now: Instant): TodoTemplateHistory {
+        val shared = revisions.zip(remote.revisions).takeWhile { (local, confirmed) -> local == confirmed }.size
+        val localEdits = revisions.drop(shared)
+        if (localEdits.isEmpty()) return if (current == remote.current) remote else remote.revise(current, now)
+
+        // Overlapping revisions may only take effect after the server's append-only history.
+        val merged = remote.revisions.toMutableList()
+        for (revision in localEdits) {
+            val latest = merged.last().effectiveAt
+            val effectiveAt = if (revision.effectiveAt > latest) revision.effectiveAt
+                else maxOf(latest, now) + 1.nanoseconds
+            merged.add(revision.copy(effectiveAt = effectiveAt))
+        }
+        return TodoTemplateHistory(merged)
     }
 
     internal fun occurrence(id: TodoOccurrenceId): TodoOccurrence? {

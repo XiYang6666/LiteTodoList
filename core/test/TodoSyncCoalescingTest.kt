@@ -1,0 +1,211 @@
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.serialization.json.Json
+import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.model.Recurrence
+import top.xiyang6666.lite_todo_list.core.model.Todo
+import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
+import top.xiyang6666.lite_todo_list.core.model.TodoStatus
+import top.xiyang6666.lite_todo_list.core.sync.ClientState
+import top.xiyang6666.lite_todo_list.core.sync.JsonStateStore
+import top.xiyang6666.lite_todo_list.core.sync.MemoryStateStore
+import top.xiyang6666.lite_todo_list.core.sync.OperationResult
+import top.xiyang6666.lite_todo_list.core.sync.PendingEdit
+import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
+import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
+import top.xiyang6666.lite_todo_list.core.sync.TextStateStorage
+import top.xiyang6666.lite_todo_list.core.sync.VersionedRecord
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+class TodoSyncCoalescingTest {
+    private val now = Instant.parse("2026-12-10T10:00:00Z")
+    private val todo = Todo("Task", "", now + 8.hours, TodoStatus.PENDING)
+
+    @Test
+    fun mergesUnsentCreationAndRepeatedTogglesAndDropsRevertedEdits() {
+        val store = MemoryStateStore(ClientState())
+        val core = LiteTodoListCore(store)
+        val id = core.saveTodo(todo)
+        repeat(4) {
+            core.setTodoStatus(id, TodoStatus.RESOLVED)
+            core.setTodoStatus(id, TodoStatus.PENDING)
+        }
+        assertTrue(store.read().pending.isEmpty())
+        val creation = store.read().recordDrafts.getValue(id.toString()).operation
+        assertEquals(RecordValue.Task(todo), creation.value)
+        assertNull(creation.baseVersion)
+        core.synchronize { request ->
+            assertEquals(creation, request.operation)
+            SyncResponse(1, listOf(VersionedRecord(id, 1, now, creation.value)), OperationResult.Applied(1))
+        }
+
+        core.setTodoStatus(id, TodoStatus.RESOLVED)
+        core.setTodoStatus(id, TodoStatus.PENDING)
+        core.synchronize { request ->
+            assertNull(request.operation)
+            SyncResponse(1, emptyList())
+        }
+        assertEquals(1L, store.read().cursor)
+        assertTrue(store.read().pending.isEmpty())
+        assertTrue(store.read().recordDrafts.isEmpty())
+    }
+
+    @Test
+    fun retriesOriginalPayloadAfterRestartBeforeSendingTheLatestEdit() {
+        val disk = TextDisk()
+        fun open() = JsonStateStore(disk, ClientState.serializer(), ClientState())
+        val first = LiteTodoListCore(open())
+        val id = first.saveTodo(todo)
+        lateinit var submitted: SyncOperation
+        assertFailsWith<IllegalStateException> {
+            first.synchronize { request ->
+                submitted = checkNotNull(request.operation)
+                error("Response lost after upload")
+            }
+        }
+
+        val store = open()
+        val restarted = LiteTodoListCore(store)
+        restarted.setTodoStatus(id, TodoStatus.RESOLVED)
+        restarted.setTodoStatus(id, TodoStatus.PENDING)
+        assertEquals(listOf(submitted), store.read().pending.map { it.operation })
+        assertEquals(submitted.value, store.read().recordDrafts.getValue(id.toString()).operation.value)
+        restarted.setTodoStatus(id, TodoStatus.RESOLVED)
+        var requests = 0
+        restarted.synchronize { request ->
+            val operation = checkNotNull(request.operation)
+            val version = (++requests).toLong()
+            if (version == 1L) {
+                assertEquals(submitted, operation)
+            } else {
+                assertEquals(1L, operation.baseVersion)
+                assertEquals(RecordValue.Task(todo.copy(status = TodoStatus.RESOLVED)), operation.value)
+            }
+            SyncResponse(version, listOf(VersionedRecord(id, version, now, operation.value)), OperationResult.Applied(version))
+        }
+        assertEquals(2, requests)
+        assertTrue(store.read().pending.isEmpty())
+        assertTrue(store.read().recordDrafts.isEmpty())
+    }
+
+    @Test
+    fun revertingToConfirmedValueWhileAnUploadIsInFlightGetsSentAfterReceipt() {
+        val store = MemoryStateStore(ClientState())
+        val core = LiteTodoListCore(store)
+        val id = core.saveTodo(todo)
+        core.synchronize { request ->
+            val operation = checkNotNull(request.operation)
+            SyncResponse(1, listOf(VersionedRecord(id, 1, now, operation.value)), OperationResult.Applied(1))
+        }
+
+        core.setTodoStatus(id, TodoStatus.RESOLVED)
+        core.synchronize { request ->
+            val operation = checkNotNull(request.operation)
+            assertEquals(RecordValue.Task(todo.copy(status = TodoStatus.RESOLVED)), operation.value)
+            core.setTodoStatus(id, TodoStatus.PENDING)
+            assertEquals(1L, store.read().records.getValue(id.toString()).version)
+            assertEquals(RecordValue.Task(todo), store.read().recordDrafts.getValue(id.toString()).operation.value)
+            SyncResponse(2, listOf(VersionedRecord(id, 2, now, operation.value)), OperationResult.Applied(2))
+        }
+        core.synchronize { request ->
+            val operation = checkNotNull(request.operation)
+            assertEquals(2L, operation.baseVersion)
+            assertEquals(RecordValue.Task(todo), operation.value)
+            SyncResponse(3, listOf(VersionedRecord(id, 3, now, operation.value)), OperationResult.Applied(3))
+        }
+        assertTrue(store.read().recordDrafts.isEmpty())
+    }
+
+    @Test
+    fun matchingDraftIsClearedAfterReceivingTheInFlightReceipt() {
+        val disk = TextDisk()
+        val store = JsonStateStore(disk, ClientState.serializer(), ClientState())
+        val core = LiteTodoListCore(store)
+        val id = core.saveTodo(todo)
+        lateinit var submitted: SyncOperation
+        assertFailsWith<IllegalStateException> {
+            core.synchronize { request ->
+                submitted = checkNotNull(request.operation)
+                error("Response lost after upload")
+            }
+        }
+        core.setTodoStatus(id, TodoStatus.RESOLVED)
+        core.setTodoStatus(id, TodoStatus.PENDING)
+        assertEquals(1, store.read().recordDrafts.size)
+        core.synchronize { request ->
+            assertEquals(submitted, request.operation)
+            SyncResponse(1, listOf(VersionedRecord(id, 1, now, submitted.value)), OperationResult.Applied(1))
+        }
+        assertTrue(store.read().pending.isEmpty())
+        assertTrue(store.read().recordDrafts.isEmpty())
+    }
+
+    @Test
+    fun mergesStatusesIndependentlyForEachRepeatedInstance() {
+        val clock = object : Clock {
+            var time = now
+            override fun now() = time
+        }
+        val store = MemoryStateStore(ClientState())
+        val core = LiteTodoListCore(store, clock)
+        val date = LocalDate(2026, 12, 10)
+        val rule = TodoPublicationRule(date..date, Recurrence.Daily, setOf(LocalTime(11, 0), LocalTime(12, 0)))
+        core.createTodoTemplate("Repeated", "", listOf(rule), 8.hours, TimeZone.UTC)
+        clock.time = now + 3.hours
+        val (morning, noon) = core.publishedTodoOccurrences(date..date)
+        core.setTodoOccurrenceStatus(morning.id, TodoStatus.RESOLVED)
+        core.setTodoOccurrenceStatus(noon.id, TodoStatus.RESOLVED)
+        core.setTodoOccurrenceStatus(morning.id, TodoStatus.PENDING)
+
+        val occurrences = store.read().pending.mapNotNull { it.operation.value as? RecordValue.Occurrence }
+        assertEquals(listOf(noon.id), occurrences.map { it.occurrence.id })
+        assertEquals(TodoStatus.RESOLVED, occurrences.single().occurrence.todo.status)
+    }
+
+    @Test
+    fun treatsEditsWithoutTheNewFieldAsPotentiallySubmitted() {
+        val id = Uuid.random()
+        val operation = SyncOperation(Uuid.random(), id, null, RecordValue.Task(todo))
+        val legacy = Json.encodeToString(ClientState(pending = listOf(PendingEdit(operation, now))))
+        assertTrue("\"submitted\"" !in legacy)
+        val store = JsonStateStore(TextDisk(legacy), ClientState.serializer(), ClientState())
+        LiteTodoListCore(store).setTodoStatus(id, TodoStatus.RESOLVED)
+        assertEquals(operation, store.read().pending.single().operation)
+        assertEquals(RecordValue.Task(todo.copy(status = TodoStatus.RESOLVED)),
+            store.read().recordDrafts.getValue(id.toString()).operation.value)
+    }
+
+    @Test
+    fun migratesUnsentLegacyDeletionAndKeepsItsBaseVersion() {
+        val id = Uuid.random()
+        val deletion = SyncOperation(Uuid.random(), id, 1, null)
+        val legacy = ClientState(
+            cursor = 1,
+            records = mapOf(id.toString() to VersionedRecord(id, 1, now, RecordValue.Task(todo))),
+            pending = listOf(PendingEdit(deletion, now, submitted = false, todoDeletion = true)),
+        )
+        val disk = TextDisk(Json.encodeToString(legacy))
+        val store = JsonStateStore(disk, ClientState.serializer(), ClientState())
+        LiteTodoListCore(store).synchronize { request ->
+            assertEquals(deletion, request.operation)
+            SyncResponse(2, listOf(VersionedRecord(id, 2, now, null)), OperationResult.Applied(2))
+        }
+        assertTrue(store.read().pending.isEmpty())
+        assertTrue(store.read().recordDrafts.isEmpty())
+    }
+
+    private class TextDisk(private var text: String? = null) : TextStateStorage {
+        override fun read() = text
+        override fun update(transform: (String?) -> String): String = transform(text).also { text = it }
+    }
+}

@@ -1,6 +1,8 @@
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.CalendarSelector
 import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
 import top.xiyang6666.lite_todo_list.core.model.Event
@@ -11,15 +13,40 @@ import top.xiyang6666.lite_todo_list.core.model.Frequency
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceRule
+import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.occurrences
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 class RecurrenceTest {
+    @Test
+    fun todoAndEventUseTheRuleStartAsAnchorForTheSameQueryWindow() {
+        val dates = LocalDate(2026, 12, 7)..LocalDate(2026, 12, 27)
+        val query = LocalDate(2026, 12, 14)..dates.endInclusive
+        val recurrence = Recurrence(listOf(RecurrenceCondition(listOf(
+            RecurrenceRule.Include(CalendarSelector.Every(2, Frequency.WEEK)),
+            RecurrenceRule.Include(CalendarSelector.DaysOfWeek(setOf(DayOfWeek.MONDAY))),
+        ))))
+        val matched = LocalDate(2026, 12, 21)
+        val event = Event("Training", "", listOf(EventRecord(dates, EventDaySchedule.AllDay, recurrence)))
+        assertEquals(listOf(matched), event.occurrences(query).map { it.date })
+
+        val core = LiteTodoListCore(clock = object : Clock {
+            override fun now() = Instant.parse("2026-12-06T00:00:00Z")
+        })
+        val rule = TodoPublicationRule(dates, recurrence, setOf(LocalTime(9, 0), LocalTime(18, 0)))
+        core.createTodoTemplate("Check results", "", listOf(rule, rule), 1.hours, TimeZone.UTC)
+        val occurrences = core.scheduledTodoOccurrences(query)
+        assertEquals(listOf(matched, matched), occurrences.map { it.date })
+        assertEquals(listOf(Instant.parse("2026-12-21T09:00:00Z"), Instant.parse("2026-12-21T18:00:00Z")),
+            occurrences.map { it.id.publishAt })
+    }
+
     @Test
     fun combinesGroupsAndRulesAndDeduplicatesOccurrences() {
         val from = LocalDate(2026, 12, 1)

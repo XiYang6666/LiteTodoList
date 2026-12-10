@@ -75,6 +75,10 @@ class SyncServer(
         if (operation.baseVersion != current?.version) {
             return account.withReceipt(operation, OperationResult.Conflict)
         }
+        if (current != null && current.value == operation.value &&
+            (operation.value is RecordValue.Task || operation.value == null)) {
+            return account.withReceipt(operation, OperationResult.Applied(current.version))
+        }
         val previousTemplate = current?.value as? RecordValue.Template
         if (previousTemplate != null) {
             val template = requireNotNull(operation.value as? RecordValue.Template) {

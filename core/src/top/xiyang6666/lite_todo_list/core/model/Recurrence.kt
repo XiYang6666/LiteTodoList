@@ -2,6 +2,7 @@ package top.xiyang6666.lite_todo_list.core.model
 
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.Month
 import kotlinx.serialization.Serializable
 
@@ -13,6 +14,13 @@ data class Recurrence(val conditions: List<RecurrenceCondition>) {
 
     fun matches(date: LocalDate, anchor: LocalDate): Boolean =
         date >= anchor && conditions.any { condition -> condition.rules.all { it.matches(date, anchor) } }
+
+    /** Filters the requested window while keeping the original rule start as the recurrence anchor. */
+    internal fun matchingDates(ruleDates: LocalDateRange, queryDates: LocalDateRange): Sequence<LocalDate> {
+        val first = maxOf(ruleDates.start, queryDates.start)
+        val last = minOf(ruleDates.endInclusive, queryDates.endInclusive)
+        return (first..last).asSequence().filter { matches(it, ruleDates.start) }
+    }
 
     companion object {
         val Daily = Recurrence(listOf(RecurrenceCondition(listOf(RecurrenceRule.Include(CalendarSelector.Always)))))

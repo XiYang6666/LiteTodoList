@@ -1,0 +1,216 @@
+package top.xiyang6666.lite_todo_list.server
+
+import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.model.Todo
+import top.xiyang6666.lite_todo_list.core.model.TodoStatus
+import top.xiyang6666.lite_todo_list.core.sync.ClientState
+import top.xiyang6666.lite_todo_list.core.sync.JsonStateStore
+import top.xiyang6666.lite_todo_list.core.sync.MemoryStateStore
+import top.xiyang6666.lite_todo_list.core.sync.OperationResult
+import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
+import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
+import top.xiyang6666.lite_todo_list.core.sync.SyncTransport
+import top.xiyang6666.lite_todo_list.core.sync.TextStateStorage
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+class TodoDeletionSyncTest {
+    private val server = SyncServer(MemoryStateStore(ServerState()))
+    private val transport = SyncTransport { server.exchange("account", it) }
+    private val todo = Todo("Draft", "", Instant.parse("2026-12-31T08:00:00Z"), TodoStatus.PENDING)
+
+    @Test
+    fun createThenDeleteUploadsNothingAndCanBeRestoredAfterRestart() {
+        val disk = LocalClient()
+        val client = disk.open()
+        val id = client.saveTodo(todo)
+        client.setTodoStatus(id, TodoStatus.RESOLVED)
+        client.delete(id)
+        client.delete(id)
+        client.synchronize { request ->
+            assertNull(request.operation)
+            transport.exchange(request)
+        }
+        assertEquals(0L, transport.exchange(SyncRequest(null)).cursor)
+
+        val restarted = disk.open()
+        assertTrue(restarted.todoList.isEmpty())
+        val deleted = restarted.deletedTodos.single()
+        assertEquals(id, deleted.id)
+        assertEquals(TodoStatus.RESOLVED, deleted.todo.status)
+        restarted.restoreTodo(id)
+        restarted.restoreTodo(id)
+        restarted.synchronize(transport)
+
+        val snapshot = transport.exchange(SyncRequest(null))
+        assertEquals(1L, snapshot.cursor)
+        assertEquals(id, snapshot.records.single().id)
+        assertEquals(RecordValue.Task(deleted.todo), snapshot.records.single().value)
+        assertTrue(disk.open().deletedTodos.isEmpty())
+    }
+
+    @Test
+    fun unsentDeleteAndRestoreOnlyUploadsChangedContent() {
+        val client = LiteTodoListCore()
+        val id = client.saveTodo(todo)
+        client.synchronize(transport)
+        client.delete(id)
+        client.restoreTodo(id)
+        client.synchronize { request ->
+            assertNull(request.operation)
+            transport.exchange(request)
+        }
+        assertEquals(1L, transport.exchange(SyncRequest(null)).cursor)
+
+        val edited = todo.copy(title = "Edited")
+        client.saveTodo(edited, id)
+        client.delete(id)
+        client.restoreTodo(id)
+        client.synchronize(transport)
+        val snapshot = transport.exchange(SyncRequest(null))
+        assertEquals(2L, snapshot.cursor)
+        assertEquals(RecordValue.Task(edited), snapshot.records.single().value)
+        assertTrue(client.deletedTodos.isEmpty())
+    }
+
+    @Test
+    fun restoreAfterLostDeleteReceiptReplaysDeleteAndThenRestoresTheOriginalId() {
+        val disk = LocalClient()
+        val first = disk.open()
+        val other = LiteTodoListCore()
+        val id = first.saveTodo(todo)
+        first.synchronize(transport)
+        other.synchronize(transport)
+        first.delete(id)
+        lateinit var submittedDelete: SyncOperation
+        assertFailsWith<IllegalStateException> {
+            first.synchronize { request ->
+                submittedDelete = checkNotNull(request.operation)
+                assertEquals(2L, transport.exchange(request).cursor)
+                error("Lost response after the server committed the deletion")
+            }
+        }
+        other.synchronize(transport)
+        assertTrue(other.todoList.isEmpty())
+        assertTrue(other.deletedTodos.isEmpty())
+
+        val restarted = disk.open()
+        restarted.restoreTodo(id)
+        val uploads = mutableListOf<SyncOperation>()
+        restarted.synchronize { request ->
+            request.operation?.let(uploads::add)
+            transport.exchange(request)
+        }
+        assertEquals(2, uploads.size)
+        assertEquals(submittedDelete, uploads[0])
+        assertEquals(2L, uploads[1].baseVersion)
+        assertEquals(id, uploads[1].recordId)
+        assertEquals(3L, transport.exchange(SyncRequest(null)).cursor)
+        other.synchronize(transport)
+        assertEquals(id, other.todoList.single().meta.id)
+        assertEquals(todo, other.todoList.single().item)
+    }
+
+    @Test
+    fun staleDeleteConflictsAndKeepsTheSnapshotForRestoring() {
+        val first = LiteTodoListCore()
+        val other = LiteTodoListCore()
+        val id = first.saveTodo(todo)
+        first.synchronize(transport)
+        other.synchronize(transport)
+        first.delete(id)
+        val edited = todo.copy(title = "Edited on the other device")
+        other.saveTodo(edited, id)
+        other.synchronize(transport)
+        first.synchronize(transport)
+
+        assertEquals(2L, transport.exchange(SyncRequest(null)).cursor)
+        assertEquals(todo, first.deletedTodos.single().todo)
+        assertEquals(RecordValue.Task(edited), first.conflicts.single().remote?.value)
+        first.restoreTodo(id)
+        assertEquals(RecordValue.Task(todo), first.conflicts.single().local)
+        first.acceptRemote(id)
+        assertEquals(edited, first.todoList.single().item)
+    }
+
+    @Test
+    fun acceptingARemoteDeletionAfterARestoreConflictKeepsTheLocalSnapshot() {
+        val first = LocalClient().open()
+        val other = LiteTodoListCore()
+        val id = first.saveTodo(todo)
+        first.synchronize(transport)
+        first.delete(id)
+        first.synchronize(transport)
+        first.restoreTodo(id)
+
+        other.synchronize(transport)
+        other.saveTodo(todo.copy(title = "Different version"), id)
+        other.synchronize(transport)
+        other.delete(id)
+        other.synchronize(transport)
+
+        first.synchronize(transport)
+        assertEquals(RecordValue.Task(todo), first.conflicts.single().local)
+        first.acceptRemote(id)
+        assertEquals(todo, first.deletedTodos.single().todo)
+        first.restoreTodo(id)
+        first.synchronize(transport)
+        assertEquals(5L, transport.exchange(SyncRequest(null)).cursor)
+    }
+
+    @Test
+    fun replayOfAnOlderReceiptDoesNotOverwriteANewerRemoteEdit() {
+        val first = LocalClient().open()
+        val other = LiteTodoListCore()
+        val id = first.saveTodo(todo)
+        first.synchronize(transport)
+        first.saveTodo(todo.copy(title = "First upload"), id)
+        assertFailsWith<IllegalStateException> {
+            first.synchronize { request ->
+                assertEquals(2L, transport.exchange(request).cursor)
+                error("Lost response after the first upload")
+            }
+        }
+        first.saveTodo(todo.copy(title = "Local draft"), id)
+        other.synchronize(transport)
+        val remote = todo.copy(title = "Newer remote edit")
+        other.saveTodo(remote, id)
+        other.synchronize(transport)
+
+        first.synchronize(transport)
+        val conflict = first.conflicts.single()
+        assertEquals(RecordValue.Task(todo.copy(title = "Local draft")), conflict.local)
+        assertEquals(RecordValue.Task(remote), conflict.remote?.value)
+        assertEquals(3L, transport.exchange(SyncRequest(null)).cursor)
+    }
+
+    @Test
+    fun serverAcknowledgesIdenticalWritesWithoutAddingChanges() {
+        val id = Uuid.random()
+        fun send(base: Long?, value: RecordValue?) =
+            transport.exchange(SyncRequest(0, SyncOperation(Uuid.random(), id, base, value)))
+
+        assertEquals(1L, send(null, RecordValue.Task(todo)).cursor)
+        val repeated = send(1, RecordValue.Task(todo))
+        assertEquals(OperationResult.Applied(1), repeated.result)
+        assertEquals(1L, repeated.cursor)
+        assertEquals(2L, send(1, null).cursor)
+        val deleted = send(2, null)
+        assertEquals(OperationResult.Applied(2), deleted.result)
+        assertEquals(2L, deleted.cursor)
+        assertEquals(OperationResult.Conflict, send(1, null).result)
+    }
+
+    private class LocalClient : TextStateStorage {
+        private var text: String? = null
+        override fun read() = text
+        override fun update(transform: (String?) -> String): String = transform(text).also { text = it }
+        fun open() = LiteTodoListCore(JsonStateStore(this, ClientState.serializer(), ClientState()))
+    }
+}

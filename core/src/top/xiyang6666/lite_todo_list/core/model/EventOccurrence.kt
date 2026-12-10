@@ -28,10 +28,7 @@ fun Event.occurrences(dates: LocalDateRange): List<EventOccurrence> {
     val zone = zoneId?.let(TimeZone::of)
     val occurrences = mutableSetOf<EventOccurrence>()
     for (rule in records) {
-        val first = maxOf(dates.start, rule.dateRange.start)
-        val last = minOf(dates.endInclusive, rule.dateRange.endInclusive)
-        for (date in first..last) {
-            if (!rule.recurrence.matches(date, rule.dateRange.start)) continue
+        for (date in rule.recurrence.matchingDates(rule.dateRange, dates)) {
             when (val schedule = rule.daySchedule) {
                 EventDaySchedule.AllDay -> occurrences.add(EventOccurrence.AllDay(date))
                 is EventDaySchedule.TimeSlots -> {

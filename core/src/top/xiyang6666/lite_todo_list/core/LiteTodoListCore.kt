@@ -16,6 +16,7 @@ import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateRevision
 import top.xiyang6666.lite_todo_list.core.sync.CalendarSnapshot
 import top.xiyang6666.lite_todo_list.core.sync.ClientState
+import top.xiyang6666.lite_todo_list.core.sync.DeletedTodo
 import top.xiyang6666.lite_todo_list.core.sync.MemoryStateStore
 import top.xiyang6666.lite_todo_list.core.sync.OperationResult
 import top.xiyang6666.lite_todo_list.core.sync.PendingEdit
@@ -56,6 +57,14 @@ class LiteTodoListCore(
     val todoTemplates: List<Item<TodoTemplate>>
         get() = items().mapNotNull { (value, meta) ->
             (value as? RecordValue.Template)?.history?.current?.let { Item(it, meta) }
+        }
+
+    /** Todo snapshots deleted on this device, newest first. */
+    val deletedTodos: List<DeletedTodo>
+        get() {
+            val state = store.read()
+            return state.deletedTodos.values.filter { state.value(it.id.toString()) == null }
+                .sortedByDescending { it.deletedAt }
         }
 
     val configuredTimeZone: TimeZone?
@@ -118,7 +127,7 @@ class LiteTodoListCore(
         store.update { state ->
             val task = state.value(id.toString()) as? RecordValue.Task ?: error("Unknown todo")
             require(task.todo.isPublishedAt(clock.now())) { "The todo has not been published" }
-            state.enqueue(id, RecordValue.Task(task.todo.copy(status = status)))
+            state.stageRecord(id, RecordValue.Task(task.todo.copy(status = status)))
         }
     }
 
@@ -159,9 +168,12 @@ class LiteTodoListCore(
             require(id.publishAt <= clock.now()) { "The todo occurrence has not been published" }
             val existing = (state.value(id.recordKey()) as? RecordValue.Occurrence)?.occurrence
             val template = state.value(id.templateId.toString()) as? RecordValue.Template
-            val occurrence = existing ?: template?.history?.occurrence(id) ?: error("Unknown todo occurrence")
+            val generated = template?.history?.occurrence(id)
+            val occurrence = existing ?: generated ?: error("Unknown todo occurrence")
             state.enqueue(
-                id.templateId, RecordValue.Occurrence(occurrence.copy(todo = occurrence.todo.copy(status = status)))
+                id.templateId,
+                RecordValue.Occurrence(occurrence.copy(todo = occurrence.todo.copy(status = status))),
+                generated?.let { RecordValue.Occurrence(it) },
             )
         }
     }
@@ -181,9 +193,22 @@ class LiteTodoListCore(
         store.update { state ->
             when (val value = state.value(id.toString())) {
                 null -> state
+                is RecordValue.Task -> {
+                    val deleted = DeletedTodo(id, value.todo, clock.now())
+                    state.copy(deletedTodos = state.deletedTodos + (id to deleted))
+                        .stageRecord(id, null)
+                }
                 is RecordValue.Template -> state.stopTemplate(id, value.history)
-                else -> state.enqueue(id, null)
+                else -> state.stageRecord(id, null)
             }
+        }
+    }
+
+    fun restoreTodo(id: Uuid) {
+        store.update { state ->
+            val deleted = state.deletedTodos[id] ?: return@update state
+            if (state.value(id.toString()) != null) return@update state
+            state.stageRecord(id, RecordValue.Task(deleted.todo)).removeRestoredTodos()
         }
     }
 
@@ -198,34 +223,68 @@ class LiteTodoListCore(
     /** Uploads pending edits and pulls changes. A failed exchange leaves the operation available for retry. */
     fun synchronize(transport: SyncTransport) {
         val initial = store.read()
-        var state = initial
-        repeat(initial.pending.size.coerceAtLeast(1)) {
-            val blocked = state.pending.filter { it.conflicted }.mapTo(mutableSetOf()) { it.operation.key }
-            val operation = state.pending.firstOrNull { it.operation.key !in blocked }?.operation
-            val response = transport.exchange(SyncRequest(state.cursor, operation))
-            state = store.update { it.applyResponse(operation, response) }
-            if (operation == null || state.pending.all { it.conflicted }) return
+        repeat((initial.pending.size + initial.recordDrafts.size).coerceAtLeast(1)) {
+            val prepared = store.update { it.prepareUpload() }
+            val operation = prepared.pending.getOrNull(prepared.nextUploadIndex())?.operation
+            val response = transport.exchange(SyncRequest(prepared.cursor, operation))
+            val state = store.update { it.applyResponse(operation, response) }
+            if (operation == null || (state.nextUploadIndex() < 0 && state.nextRecordDraft() == null)) return
         }
+    }
+
+    private fun ClientState.nextUploadIndex(): Int {
+        val blocked = pending.filter { it.conflicted }.mapTo(mutableSetOf()) { it.operation.key }
+        return pending.indexOfFirst { it.operation.key !in blocked }
+    }
+
+    private fun ClientState.prepareUpload(): ClientState =
+        migrateRecordDrafts().removeConfirmedRecordDrafts().markNextSubmitted()
+
+    private fun ClientState.nextRecordDraft(): Map.Entry<String, PendingEdit>? {
+        if (recordDrafts.isEmpty()) return null
+        val blocked = pending.mapTo(mutableSetOf()) { it.operation.key }
+        return recordDrafts.entries.firstOrNull { it.key !in blocked }
+    }
+
+    private fun ClientState.markNextSubmitted(): ClientState {
+        val index = nextUploadIndex()
+        if (index < 0) {
+            val (key, draft) = nextRecordDraft() ?: return this
+            // Persist the exact payload before sending it so a lost response can be retried verbatim.
+            return copy(pending = pending + draft.copy(submitted = true), recordDrafts = recordDrafts - key)
+        }
+        val edit = pending[index]
+        if (edit.submitted) return this
+        val edits = pending.toMutableList()
+        edits[index] = edit.copy(submitted = true)
+        return copy(pending = edits)
     }
 
     private fun resolve(key: String, keepLocal: Boolean) {
         store.update { state ->
-            val conflict = state.pending.firstOrNull { it.conflicted && it.operation.key == key }
+            val migrated = state.migrateRecordDrafts()
+            val conflict = migrated.pending.firstOrNull { it.conflicted && it.operation.key == key }
                 ?: error("There is no conflict for this record")
-            val cleared = state.copy(pending = state.pending.filterNot { it.operation.key == key })
-            if (!keepLocal) return@update cleared
-            val local = state.value(key)
-            val remote = state.records[key]?.value
+            val cleared = migrated.copy(
+                pending = migrated.pending.filterNot { it.operation.key == key },
+                recordDrafts = migrated.recordDrafts - key,
+            )
+            if (!keepLocal) return@update cleared.removeRestoredTodos()
+            val id = conflict.operation.recordId
+            val local = migrated.value(key)
+            val remote = migrated.records[key]?.value
             val value = if (local is RecordValue.Template && remote is RecordValue.Template) {
-                RecordValue.Template(remote.history.revise(local.history.current, clock.now()))
+                RecordValue.Template(local.history.rebaseOnto(remote.history, clock.now()))
             } else local
-            cleared.enqueue(conflict.operation.recordId, value)
+            val resolved = if (key == id.toString() && id != SETTINGS_ID) cleared.stageRecord(id, value)
+                else cleared.enqueue(id, value)
+            resolved.removeRestoredTodos()
         }
     }
 
     private fun items(): List<Item<RecordValue>> {
         val state = store.read()
-        val local = state.pending.associateBy { it.operation.key }
+        val local = state.pending.associateBy { it.operation.key } + state.recordDrafts
         return (state.records.keys + local.keys).mapNotNull { key ->
             val edit = local[key]
             val record = state.records[key]
@@ -253,10 +312,10 @@ class LiteTodoListCore(
     }
 
     private fun ClientState.stopTemplate(id: Uuid, history: TodoTemplateHistory): ClientState =
-        if (history.current == null) this else enqueue(id, RecordValue.Template(history.revise(null, clock.now())))
+        if (history.current == null) this else stageRecord(id, RecordValue.Template(history.revise(null, clock.now())))
 
     private fun ClientState.value(key: String): RecordValue? {
-        val edit = pending.lastOrNull { it.operation.key == key }
+        val edit = recordDrafts[key] ?: pending.lastOrNull { it.operation.key == key }
         return if (edit == null) records[key]?.value else edit.operation.value
     }
 
@@ -264,21 +323,102 @@ class LiteTodoListCore(
         require(id != SETTINGS_ID)
         val current = value(id.toString())
         require(current == null || current::class == value::class) { "A record cannot change its type" }
-        return enqueue(id, value)
+        return stageRecord(id, value)
     }
 
-    private fun ClientState.enqueue(id: Uuid, value: RecordValue?): ClientState {
+    private fun ClientState.enqueue(
+        id: Uuid,
+        value: RecordValue?,
+        implicitValue: RecordValue.Occurrence? = null,
+    ): ClientState {
         val operation = SyncOperation(Uuid.random(), id, null, value)
-        return copy(
-            pending = pending + PendingEdit(
-                operation.copy(baseVersion = records[operation.key]?.version), clock.now()
-            )
-        )
+        val record = records[operation.key]
+        val edit = PendingEdit(operation.copy(baseVersion = record?.version), clock.now(),
+            submitted = false)
+        if (value is RecordValue.Occurrence) {
+            val index = pending.indexOfLast { it.operation.key == operation.key }
+            val previous = pending.getOrNull(index)
+            if (previous == null) {
+                if (value == (record?.value ?: implicitValue)) return this
+            } else {
+                if (value == previous.operation.value) return this
+                if (previous.operation.value is RecordValue.Occurrence && !previous.submitted && !previous.conflicted) {
+                    val predecessor = pending.subList(0, index).lastOrNull { it.operation.key == operation.key }
+                    val reverted = if (predecessor != null) {
+                        value == predecessor.operation.value
+                    } else {
+                        previous.operation.baseVersion == record?.version && value == (record?.value ?: implicitValue)
+                    }
+                    val edits = pending.toMutableList()
+                    if (reverted) {
+                        edits.removeAt(index)
+                    } else {
+                        edits[index] = edit.copy(operation = previous.operation.copy(value = value))
+                    }
+                    return copy(pending = edits)
+                }
+            }
+        }
+        return copy(pending = pending + edit)
+    }
+
+    private fun ClientState.stageRecord(id: Uuid, value: RecordValue?): ClientState {
+        val state = migrateRecordDrafts()
+        val key = id.toString()
+        val previous = state.recordDrafts[key]
+        if (previous != null && previous.operation.value == value) return state
+        val operation = previous?.operation?.copy(value = value)
+            ?: SyncOperation(Uuid.random(), id, state.records[key]?.version, value)
+        val draft = PendingEdit(operation, clock.now(), submitted = false)
+        return state.copy(recordDrafts = state.recordDrafts + (key to draft)).removeConfirmedRecordDrafts()
+    }
+
+    private fun ClientState.migrateRecordDrafts(): ClientState {
+        if (pending.none { it.isLegacyRecordDraft }) return this
+        val lastUploadIndex = mutableMapOf<String, Int>()
+        for ((index, edit) in pending.withIndex()) {
+            if (!edit.isLegacyRecordDraft) lastUploadIndex[edit.operation.key] = index
+        }
+        val (legacyDrafts, uploads) = pending.withIndex().partition { (index, edit) ->
+            edit.isLegacyRecordDraft && index > (lastUploadIndex[edit.operation.key] ?: -1)
+        }
+        if (legacyDrafts.isEmpty()) return this
+        val drafts = legacyDrafts.map { it.value }.groupBy { it.operation.key }.mapValues { (_, edits) ->
+            val latest = edits.last()
+            latest.copy(operation = latest.operation.copy(baseVersion = edits.first().operation.baseVersion),
+                todoDeletion = false)
+        }
+        return copy(pending = uploads.map { it.value }, recordDrafts = drafts + recordDrafts)
+    }
+
+    private val PendingEdit.isLegacyRecordDraft: Boolean
+        get() = !submitted && !conflicted && operation.recordId != SETTINGS_ID &&
+            operation.key == operation.recordId.toString()
+
+    private fun ClientState.removeConfirmedRecordDrafts(): ClientState {
+        if (recordDrafts.isEmpty()) return this
+        val uploading = pending.mapTo(mutableSetOf()) { it.operation.key }
+        val drafts = recordDrafts.filter { (key, draft) ->
+            key in uploading || draft.operation.value != records[key]?.value
+        }
+        return if (drafts.size == recordDrafts.size) this else copy(recordDrafts = drafts)
+    }
+
+    private fun ClientState.removeRestoredTodos(): ClientState {
+        if (deletedTodos.isEmpty()) return this
+        val pendingKeys = pending.mapTo(mutableSetOf()) { it.operation.key }
+        // Preserve the snapshot until a live record is confirmed, so a rejected restore remains recoverable.
+        val remaining = deletedTodos.filterKeys { id ->
+            val key = id.toString()
+            key in pendingKeys || key in recordDrafts || records[key]?.value !is RecordValue.Task
+        }
+        return if (remaining.size == deletedTodos.size) this else copy(deletedTodos = remaining)
     }
 
     private fun ClientState.applyResponse(operation: SyncOperation?, response: SyncResponse): ClientState {
         require(response.cursor >= (cursor ?: 0))
         val edits = pending.toMutableList()
+        var drafts = recordDrafts
         if (operation != null) {
             val index = edits.indexOfFirst { it.operation == operation }
             check(index >= 0) { "The in-flight operation is missing" }
@@ -289,14 +429,24 @@ class LiteTodoListCore(
                     val nextIndex = edits.indexOfFirst { it.operation.key == operation.key }
                     if (nextIndex >= 0) {
                         val next = edits[nextIndex]
-                        edits[nextIndex] = next.copy(operation = next.operation.copy(baseVersion = result.version))
+                        if (!next.submitted) {
+                            edits[nextIndex] = next.copy(operation = next.operation.copy(baseVersion = result.version))
+                        }
+                    } else {
+                        val draft = drafts[operation.key]
+                        if (draft != null) {
+                            drafts = drafts + (operation.key to draft.copy(
+                                operation = draft.operation.copy(baseVersion = result.version),
+                            ))
+                        }
                     }
                 }
             }
         }
         val remote = response.records.associateBy { it.key }
         return copy(
-            cursor = response.cursor, records = if (cursor == null) remote else records + remote, pending = edits
-        )
+            cursor = response.cursor, records = if (cursor == null) remote else records + remote,
+            pending = edits, recordDrafts = drafts,
+        ).removeConfirmedRecordDrafts().removeRestoredTodos()
     }
 }
