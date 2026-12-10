@@ -3,6 +3,8 @@ package top.xiyang6666.lite_todo_list.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -32,19 +34,26 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
+import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
 import kotlin.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NewTodoDialog(
+internal fun TodoEditor(
     initialDay: LocalDate,
     zone: TimeZone,
+    todo: CalendarTodo?,
     onDismiss: () -> Unit,
-    onSave: (String, Instant) -> Unit,
+    onSave: (String, String, Instant, Instant?) -> Unit,
 ) {
-    var title by rememberSaveable { mutableStateOf("") }
-    var dateText by rememberSaveable { mutableStateOf(initialDay.toString()) }
-    var timeText by rememberSaveable { mutableStateOf("23:59") }
+    val initialDeadline = todo?.deadline?.toLocalDateTime(zone)
+    var title by rememberSaveable { mutableStateOf(todo?.title.orEmpty()) }
+    var description by rememberSaveable { mutableStateOf(todo?.description.orEmpty()) }
+    var dateText by rememberSaveable { mutableStateOf((initialDeadline?.date ?: initialDay).toString()) }
+    var timeText by rememberSaveable { mutableStateOf(initialDeadline?.time?.toString() ?: "23:59") }
+    var publication by rememberSaveable {
+        mutableStateOf(todo?.publishAt?.toLocalDateTime(zone)?.toString()?.replace('T', ' ').orEmpty())
+    }
     var picker by rememberSaveable { mutableStateOf<String?>(null) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     val date = LocalDate.parse(dateText)
@@ -52,23 +61,38 @@ internal fun NewTodoDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新建待办") },
+        title = { Text(if (todo == null) "新建待办" else "编辑待办") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true)
+                OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("备注") })
                 Text("截止时间 · ${zone.id}", style = MaterialTheme.typography.labelMedium)
                 TextButton(onClick = { picker = "date" }) { Text(date.shortLabel()) }
                 TextButton(onClick = { picker = "time" }) { Text(time.shortLabel()) }
+                OutlinedTextField(publication, { publication = it }, Modifier.fillMaxWidth(),
+                    label = { Text("发布时间（可选）") }, placeholder = { Text("YYYY-MM-DD HH:mm") }, singleLine = true)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(enabled = title.isNotBlank(), onClick = {
                 val local = LocalDateTime(date, time)
-                val deadline = local.toInstant(zone)
-                if (deadline.toLocalDateTime(zone) == local) {
-                    onSave(title.trim(), deadline)
-                } else error = "该时区没有这个当地时间，请选择其他时间"
+                val deadline = if (local == initialDeadline) checkNotNull(todo).deadline else local.toInstant(zone)
+                val publishAt = if (publication.isBlank()) null else runCatching {
+                    val time = LocalDateTime.parse(publication.trim().replace(' ', 'T'))
+                    val previous = todo?.publishAt
+                    if (previous?.toLocalDateTime(zone) == time) previous
+                    else time.toInstant(zone).also { require(it.toLocalDateTime(zone) == time) }
+                }.getOrNull()
+                error = when {
+                    deadline.toLocalDateTime(zone) != local -> "该时区没有这个截止时间"
+                    publication.isNotBlank() && publishAt == null -> "请输入有效的当地发布时间"
+                    publishAt != null && publishAt >= deadline -> "发布时间必须早于截止时间"
+                    else -> {
+                        onSave(title.trim(), description.trim(), deadline, publishAt)
+                        null
+                    }
+                }
             }) { Text("保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },

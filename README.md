@@ -4,9 +4,9 @@ LiteTodoList 的 monorepo 包含以下模块。
 
 | 模块 | 职责 |
 | --- | --- |
-| `core` | Kotlin Multiplatform 公共库，负责 Todo、Event、重复规则、离线同步协议和快照计算。 |
+| `core` | Kotlin Multiplatform 公共库，负责 Todo、Todo 模板、Event、重复规则、离线同步和快照计算。 |
 | `server` | Ktor Netty 服务端，负责鉴权、文件持久化、同步接口和电子日历快照接口。 |
-| `android-app` | Material 3 日程客户端，支持单次待办、本地保存和多设备同步。 |
+| `android-app` | Material 3 日程客户端，提供首页、待办、模板、事件和日历。 |
 
 存储、网络和时钟通过 `StateStore`、`SyncTransport` 和 `Clock` 注入。独立的 `LiteTodoList-Core` 示例仓库仍提供平台适配器示例。
 
@@ -16,6 +16,7 @@ Windows PowerShell
 
 ```powershell
 .\kotlin.bat test -p jvm
+.\kotlin.bat test -p android
 .\kotlin.bat build -p android
 ```
 
@@ -39,8 +40,8 @@ $env:LITE_TODO_TOKEN = [guid]::NewGuid().ToString()
 
 生产接入可向 `calendarServer` 注入账号解析函数。两个接口均要求 `Authorization: Bearer <token>`。
 
-- `POST /sync/v1` 使用公共库的 `SyncRequest` 与 `SyncResponse`。
-- `GET /calendar/v1/snapshot?from=2026-12-01&to=2026-12-31&zone=Asia%2FShanghai` 返回展开后的 Event 和 Todo。起止日期都计入范围，省略 `zone` 时使用账号默认时区。
+- `POST /sync/v1` 使用公共库的 `SyncRequest` 与 `SyncResponse`，通过游标拉取服务端变更。客户端离线编辑会保存在本机。待办、模板和事件尚未发送的变更会按记录合并，模板合并时保留完整修订历史。已发送的请求可用原操作 ID 重试，版本冲突可由客户端选择保留本机版本或采用服务端版本。
+- `GET /calendar/v1/snapshot?from=2026-12-01&to=2026-12-31&zone=Asia%2FShanghai` 返回展开后的 Event 和 Todo，供客户端和电子日历读取。起止日期都计入范围，跨度受 `LITE_TODO_MAX_SNAPSHOT_DAYS` 限制。省略 `zone` 时使用账号默认时区，账号未设置时使用 UTC。
 
 ## 用 Docker 部署服务端
 
@@ -56,7 +57,25 @@ Compose 将状态文件 `/var/lib/litetodo/server-state.json` 存入 `server-dat
 
 ## 使用 Android 客户端
 
-连接 Android 设备或启动模拟器后，运行 `kotlin.bat run -m android-app`。应用按天显示 Event 和已发布的 Todo，可新建单次 Todo、勾选完成，并在今天查看逾期的单次待办和最近 30 天的重复待办。
+连接 Android 设备或启动模拟器后，运行 `kotlin.bat run -m android-app`。
+
+| 页面 | 可用操作 |
+| --- | --- |
+| 首页 | 点「新建」选择待办、模板或事件。活动默认显示当天，未完成待办默认按截止日期显示未来 7 天。两个范围可独立设置和保存，待办可选「不限时」。 |
+| 待办 | 查看手动待办和已发布的重复待办。手动待办可定时发布、编辑、完成、删除或从本机回收站恢复。重复待办可以完成、跳过或重新打开，状态按每次发布单独保存和同步。 |
+| 模板 | 新建、编辑、停用或恢复重复待办模板。每条发布规则可填写多个日内发布时间。 |
+| 事件 | 新建、编辑或删除事件。每条规则可设为全天或包含多个日内时段，分时段事件使用其配置的时区。 |
+| 日历 | 周视图按周一到周日列出活动，月视图点选日期查看活动，年视图可跳到指定月份。 |
+
+### 重复条件和截止时间
+
+待办模板和事件都可在规则表单中选择「每天」「每周」或「高级规则」。高级规则中，同一条件组的条件必须全部满足（AND），任一组满足即可匹配（OR）。每条条件可选「包含」或「排除」。例如，在同一组包含周一、排除每月 1 日，就能匹配每月 1 日以外的周一。
+
+重复待办支持固定时分，以及按日、周、月、年计算截止日期。日历规则可选「当天结束」或指定时刻。保存前按模板时区预览接下来最多 5 次的发布时间和截止时间。如目标日期不存在或截止不晚于发布，预览会标注原因，该次待办会跳过。
+
+当前模板数据使用 `deadlineRule`。只包含旧 `deadlineAfter` 字段的模板需要转换成新格式后才能读取。
+
+### 连接和同步
 
 未配置服务端时，可以直接在本地使用。首次在「设置」中填写服务器地址和 Bearer Token 后，会同步已有的离线编辑。应用启动时和点击「同步」时会发起同步。默认使用账号时区，账号尚未设置时使用设备时区。
 

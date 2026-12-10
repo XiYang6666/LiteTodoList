@@ -3,6 +3,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
@@ -56,7 +57,7 @@ class TodoPublicationTest {
         val clock = TestClock("2026-03-07T00:00:00Z")
         val core = LiteTodoListCore(clock = clock)
         val rule = TodoPublicationRule(gap..gap, Recurrence.Daily, setOf(LocalTime(2, 30), LocalTime(3, 30)))
-        core.createTodoTemplate("Clock change", "", listOf(rule), 2.hours, TimeZone.of("America/New_York"))
+        core.createTodoTemplate("Clock change", "", listOf(rule), DeadlineRule.Elapsed(2.hours), TimeZone.of("America/New_York"))
         val todo = core.scheduledTodoOccurrences(gap..gap).single().todo
         assertEquals(Instant.parse("2026-03-08T07:30:00Z"), todo.publishAt)
         assertEquals(Instant.parse("2026-03-08T09:30:00Z"), todo.deadline)

@@ -60,6 +60,20 @@ internal class DeviceRepository(context: Context) {
     private val dataDirectory = context.noBackupFilesDir
     private val stores = mutableMapOf<String, JsonStateStore<ClientState>>()
 
+    fun homeFilters(): HomeFilters {
+        val defaults = HomeFilters()
+        return HomeFilters(
+            HomeRange.decode(preferences.getString("homeEvents", null))?.takeUnless { it.option == RangeOption.ALL }
+                ?: defaults.events,
+            HomeRange.decode(preferences.getString("homeTodos", null)) ?: defaults.todos,
+        )
+    }
+
+    fun saveHomeFilters(filters: HomeFilters) {
+        preferences.edit().putString("homeEvents", filters.events.encode())
+            .putString("homeTodos", filters.todos.encode()).apply()
+    }
+
     fun load(): DeviceSession {
         val address = preferences.getString("endpoint", null)
         val token = preferences.getString("token", null)

@@ -5,6 +5,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRecord
@@ -31,7 +32,7 @@ class ScheduleQueueSyncTest {
     private val dates = LocalDate(2026, 12, 1)..LocalDate(2026, 12, 31)
     private val event = Event("Training", "", listOf(EventRecord(dates, EventDaySchedule.AllDay, Recurrence.Daily)))
     private val publication = TodoPublicationRule(dates, Recurrence.Daily, setOf(LocalTime(9, 0)))
-    private val template = TodoTemplate("Report", "", listOf(publication), "UTC", 8.hours)
+    private val template = TodoTemplate("Report", "", listOf(publication), "UTC", DeadlineRule.Elapsed(8.hours))
 
     @Test
     fun eventSendsOnlyTheFinalDefinitionAndCancelsEditsThatReturnToTheServerValue() {

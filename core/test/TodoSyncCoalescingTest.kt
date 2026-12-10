@@ -3,6 +3,7 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
@@ -160,7 +161,7 @@ class TodoSyncCoalescingTest {
         val core = LiteTodoListCore(store, clock)
         val date = LocalDate(2026, 12, 10)
         val rule = TodoPublicationRule(date..date, Recurrence.Daily, setOf(LocalTime(11, 0), LocalTime(12, 0)))
-        core.createTodoTemplate("Repeated", "", listOf(rule), 8.hours, TimeZone.UTC)
+        core.createTodoTemplate("Repeated", "", listOf(rule), DeadlineRule.Elapsed(8.hours), TimeZone.UTC)
         clock.time = now + 3.hours
         val (morning, noon) = core.publishedTodoOccurrences(date..date)
         core.setTodoOccurrenceStatus(morning.id, TodoStatus.RESOLVED)

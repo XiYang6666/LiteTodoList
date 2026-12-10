@@ -9,12 +9,14 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
+import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventOccurrence
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.model.occurrences
+import top.xiyang6666.lite_todo_list.core.model.publicationDatesFor
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
@@ -48,6 +50,7 @@ data class CalendarTodo(
     val status: TodoStatus,
     val publishAt: Instant? = null,
     val description: String = "",
+    val deadlineAtEndOfDay: Boolean = false,
 )
 
 /** Projects one account's current protocol records into a device calendar snapshot. */
@@ -89,8 +92,8 @@ internal fun projectCalendarSnapshot(
     for ((_, value) in records) {
         val occurrence = (value as? RecordValue.Occurrence)?.occurrence ?: continue
         val key = occurrence.id.recordKey()
-        if (window.includes(occurrence.todo)) {
-            todos[key] = occurrence.todo.snapshot(key)
+        if (window.includes(occurrence.todo, occurrence.deadlineAtEndOfDay)) {
+            todos[key] = occurrence.todo.snapshot(key, occurrence.deadlineAtEndOfDay)
         } else {
             todos.remove(key)
         }
@@ -107,8 +110,10 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
     private val start = dates.start.atStartOfDayIn(zone)
     private val endExclusive = dates.endInclusive.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
 
-    fun includes(todo: Todo): Boolean =
-        todo.deadline in start..<endExclusive || todo.publishAt?.let { it in start..<endExclusive } == true
+    fun includes(todo: Todo, deadlineAtEndOfDay: Boolean = false): Boolean {
+        val due = if (deadlineAtEndOfDay) todo.deadline - 1.nanoseconds else todo.deadline
+        return due in start..<endExclusive || todo.publishAt?.let { it in start..<endExclusive } == true
+    }
 
     fun events(eventId: Uuid, event: Event): List<CalendarEvent> {
         val candidates = event.zoneId?.let { sourceDates(TimeZone.of(it)) }?.let { source ->
@@ -137,13 +142,17 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
             val nextRevision = history.revisions.getOrNull(index + 1)?.effectiveAt
             // Expand publication and deadline windows separately so a long deadline interval stays bounded.
             val publicationDates = sourceDates(templateZone)
-            val deadlineDates = sourceDates(templateZone, template.deadlineAfter)
+            val deadlineDates = when (val rule = template.deadlineRule) {
+                is DeadlineRule.Elapsed -> sourceDates(templateZone, rule.duration)
+                is DeadlineRule.Calendar -> rule.publicationDatesFor(publicationDates)
+            }
             val occurrences = revision.occurrences(id, publicationDates, nextRevision) +
-                revision.occurrences(id, deadlineDates, nextRevision)
+                (deadlineDates?.takeUnless { it == publicationDates }
+                    ?.let { revision.occurrences(id, it, nextRevision) } ?: emptySequence())
             for (occurrence in occurrences) {
-                if (includes(occurrence.todo)) {
+                if (includes(occurrence.todo, occurrence.deadlineAtEndOfDay)) {
                     val key = occurrence.id.recordKey()
-                    todos[key] = occurrence.todo.snapshot(key)
+                    todos[key] = occurrence.todo.snapshot(key, occurrence.deadlineAtEndOfDay)
                 }
             }
         }
@@ -154,5 +163,5 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
             (endExclusive - 1.nanoseconds - offset).toLocalDateTime(sourceZone).date
 }
 
-private fun Todo.snapshot(id: String): CalendarTodo =
-    CalendarTodo(id, title, deadline, status, publishAt, description)
+private fun Todo.snapshot(id: String, deadlineAtEndOfDay: Boolean = false): CalendarTodo =
+    CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay)

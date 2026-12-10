@@ -7,7 +7,6 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -18,31 +17,47 @@ data class TodoTemplate(
     val description: String,
     val rules: List<TodoPublicationRule>,
     val zoneId: String,
-    val deadlineAfter: Duration,
+    val deadlineRule: DeadlineRule,
 ) {
     init {
         require(rules.isNotEmpty()) { "A template needs at least one rule" }
-        require(deadlineAfter.isFinite() && deadlineAfter > Duration.ZERO) {
-            "The deadline interval must be finite and positive"
-        }
         TimeZone.of(zoneId)
     }
 
-    internal fun todoAt(publishAt: Instant): Todo =
-        Todo(title, description, publishAt + deadlineAfter, TodoStatus.PENDING, publishAt)
+    fun deadlineAt(publishAt: Instant): DeadlineResolution =
+        deadlineRule.resolve(publishAt, TimeZone.of(zoneId))
 
-    internal fun publications(dates: LocalDateRange): Sequence<Pair<LocalDate, Instant>> = sequence {
+    /** Previews the next distinct publication times, including attempts with an invalid deadline. */
+    fun upcomingDeadlines(after: Instant, limit: Int): List<TodoDeadlinePreview> {
+        require(limit > 0)
         val zone = TimeZone.of(zoneId)
-        for (rule in rules) {
-            for (date in rule.recurrence.matchingDates(rule.dateRange, dates)) {
-                for (time in rule.times) {
-                    val instant = LocalDateTime(date, time).scheduledInstant(zone) ?: continue
-                    yield(date to instant)
-                }
-            }
+        val start = after.toLocalDateTime(zone).date
+        val upcoming = rules.flatMap { rule ->
+            rule.publications(start..rule.dateRange.endInclusive, zone)
+                .map { it.second }
+                .filter { it > after }
+                .distinct()
+                .take(limit)
+                .toList()
+        }
+        return upcoming.distinct().sorted().take(limit).map {
+            TodoDeadlinePreview(it, deadlineRule.resolve(it, zone))
         }
     }
+
+    internal fun occurrence(templateId: Uuid, date: LocalDate, publishAt: Instant, zone: TimeZone): TodoOccurrence? {
+        val due = deadlineRule.resolve(publishAt, zone) as? DeadlineResolution.Resolved ?: return null
+        val todo = Todo(title, description, due.deadline, TodoStatus.PENDING, publishAt)
+        return TodoOccurrence(TodoOccurrenceId(templateId, publishAt), date, todo, due.atEndOfDay)
+    }
+
+    internal fun publications(dates: LocalDateRange): Sequence<Pair<LocalDate, Instant>> {
+        val zone = TimeZone.of(zoneId)
+        return rules.asSequence().flatMap { it.publications(dates, zone) }
+    }
 }
+
+data class TodoDeadlinePreview(val publishAt: Instant, val resolution: DeadlineResolution)
 
 @Serializable
 data class TodoPublicationRule(
@@ -55,13 +70,28 @@ data class TodoPublicationRule(
         require(!dateRange.isEmpty()) { "The rule date range cannot be empty" }
         require(times.isNotEmpty()) { "A publication rule needs at least one time" }
     }
+
+    internal fun publications(dates: LocalDateRange, zone: TimeZone): Sequence<Pair<LocalDate, Instant>> = sequence {
+        val orderedTimes = times.sorted()
+        for (date in recurrence.matchingDates(dateRange, dates)) {
+            for (time in orderedTimes) {
+                val instant = LocalDateTime(date, time).scheduledInstant(zone) ?: continue
+                yield(date to instant)
+            }
+        }
+    }
 }
 
 @Serializable
 data class TodoOccurrenceId(val templateId: Uuid, val publishAt: Instant)
 
 @Serializable
-data class TodoOccurrence(val id: TodoOccurrenceId, val date: LocalDate, val todo: Todo) {
+data class TodoOccurrence(
+    val id: TodoOccurrenceId,
+    val date: LocalDate,
+    val todo: Todo,
+    val deadlineAtEndOfDay: Boolean = false,
+) {
     init { require(todo.publishAt == id.publishAt) }
 }
 
@@ -80,7 +110,7 @@ data class TodoTemplateRevision(val effectiveAt: Instant, val template: TodoTemp
         return template.publications(first..last)
             .filter { (_, instant) -> instant >= effectiveAt && (endExclusive == null || instant < endExclusive) }
             .distinctBy { (_, instant) -> instant }
-            .map { (date, instant) -> TodoOccurrence(TodoOccurrenceId(templateId, instant), date, template.todoAt(instant)) }
+            .mapNotNull { (date, instant) -> template.occurrence(templateId, date, instant, zone) }
     }
 }
 
@@ -118,10 +148,11 @@ data class TodoTemplateHistory(val revisions: List<TodoTemplateRevision>) {
 
     internal fun occurrence(id: TodoOccurrenceId): TodoOccurrence? {
         val template = revisions.lastOrNull { it.effectiveAt <= id.publishAt }?.template ?: return null
-        val date = id.publishAt.toLocalDateTime(TimeZone.of(template.zoneId)).date
+        val zone = TimeZone.of(template.zoneId)
+        val date = id.publishAt.toLocalDateTime(zone).date
         return template.publications(date..date)
             .firstOrNull { (_, instant) -> instant == id.publishAt }
-            ?.let { TodoOccurrence(id, date, template.todoAt(id.publishAt)) }
+            ?.let { template.occurrence(id.templateId, date, id.publishAt, zone) }
     }
 
     internal fun occurrences(templateId: Uuid, dates: LocalDateRange): Sequence<TodoOccurrence> =

@@ -20,12 +20,15 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
 import top.xiyang6666.lite_todo_list.core.sync.SyncConflict
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -35,6 +38,8 @@ internal const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_N
 
 internal data class AgendaUiState(
     val agenda: Agenda? = null,
+    val homeFilters: HomeFilters = HomeFilters(),
+    val calendar: CalendarSelection = CalendarSelection(),
     val loading: Boolean = true,
     val connection: Connection? = null,
     val conflicts: List<SyncConflict> = emptyList(),
@@ -50,7 +55,6 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
     private val mutableState = MutableStateFlow(AgendaUiState())
     val state = mutableState.asStateFlow()
     private var session: DeviceSession? = null
-    private var selectedDay: LocalDate? = null
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
     private var connectionJob: Job? = null
@@ -65,25 +69,37 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun changeDay(delta: Int) {
-        val agenda = state.value.agenda ?: return
-        selectedDay = agenda.day.plus(delta, DateTimeUnit.DAY).takeUnless { it == agenda.today }
+    fun setCalendar(mode: CalendarMode = state.value.calendar.mode, day: LocalDate? = state.value.calendar.day) {
+        mutableState.update { it.copy(calendar = CalendarSelection(day, mode)) }
         refresh()
     }
 
-    fun showToday() {
-        selectedDay = null
+    fun moveCalendar(delta: Int) {
+        val snapshot = state.value
+        val day = snapshot.calendar.day ?: snapshot.agenda?.today ?: return
+        val next = when (snapshot.calendar.mode) {
+            CalendarMode.WEEK -> day.plus(delta * 7, DateTimeUnit.DAY)
+            CalendarMode.MONTH -> day.plus(delta, DateTimeUnit.MONTH)
+            CalendarMode.YEAR -> day.plus(delta, DateTimeUnit.YEAR)
+        }
+        setCalendar(day = next)
+    }
+
+    fun setHomeFilters(filters: HomeFilters) {
+        repository.saveHomeFilters(filters)
+        mutableState.update { it.copy(homeFilters = filters) }
         refresh()
     }
 
     fun refresh() {
         val active = session ?: return
-        val date = selectedDay
+        val snapshot = state.value
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             try {
                 val (agenda, conflicts) = withContext(Dispatchers.IO) {
-                    active.core.agenda(date, Clock.System.now(), TimeZone.currentSystemDefault()) to active.core.conflicts
+                    active.core.agenda(snapshot.homeFilters, snapshot.calendar, Clock.System.now(),
+                        TimeZone.currentSystemDefault()) to active.core.conflicts
                 }
                 mutableState.update { it.copy(agenda = agenda, conflicts = conflicts, loading = false) }
             } catch (error: Exception) {
@@ -92,11 +108,41 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun addTodo(title: String, deadline: Instant) = change("保存待办失败") {
-        saveTodo(Todo(title, "", deadline, TodoStatus.PENDING))
+    fun saveTask(id: Uuid?, title: String, description: String, deadline: Instant, publishAt: Instant?) =
+        change("保存待办失败") {
+            if (id == null) saveTodo(Todo(title, description, deadline, TodoStatus.PENDING, publishAt))
+            else {
+                val previous = todoList.first { it.meta.id == id }.item
+                saveTodo(previous.copy(title = title, description = description, deadline = deadline, publishAt = publishAt), id)
+            }
+        }
+
+    fun deleteTodo(id: Uuid) = change("删除待办失败") { delete(id) }
+
+    fun saveEvent(id: Uuid?, event: Event) = change("保存事件失败") {
+        if (id == null) saveEvent(event) else saveEvent(event, id)
+    }
+
+    fun deleteEvent(id: Uuid) = change("删除事件失败") { delete(id) }
+
+    fun recoverTodo(id: Uuid) = change("恢复待办失败") { restoreTodo(id) }
+
+    fun saveTemplate(id: Uuid?, template: TodoTemplate) = change("保存模板失败") {
+        if (id == null) saveTodoTemplate(template) else saveTodoTemplate(template, id)
+    }
+
+    fun stopTemplate(id: Uuid) = change("停用模板失败") { stopTodoTemplate(id) }
+
+    fun resumeTemplate(id: Uuid) = change("恢复模板失败") {
+        val history = todoTemplateHistories.first { it.meta.id == id }.item
+        saveTodoTemplate(history.lastTemplate, id)
     }
 
     fun toggleTodo(todo: CalendarTodo, done: Boolean) = change("更新待办失败") { setDone(todo, done) }
+
+    fun setTodoSkipped(todo: CalendarTodo, skipped: Boolean) = change("更新待办失败") {
+        setStatus(todo, if (skipped) TodoStatus.SKIPPED else TodoStatus.PENDING)
+    }
 
     fun resolve(conflict: SyncConflict, keepLocal: Boolean) = change("处理冲突失败", sync = keepLocal) {
         val instance = conflict.occurrenceId
@@ -185,8 +231,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         syncJob?.join()
         refreshJob?.cancel()
         session = next
-        selectedDay = null
-        mutableState.value = AgendaUiState(connection = next.connection)
+        mutableState.value = AgendaUiState(connection = next.connection, homeFilters = repository.homeFilters())
         refresh()
         synchronize(promptForPermission)
     }

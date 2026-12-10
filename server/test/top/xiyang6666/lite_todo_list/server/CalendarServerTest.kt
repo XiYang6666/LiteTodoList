@@ -11,9 +11,21 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.testApplication
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.Month
 import kotlinx.serialization.json.Json
+import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
+import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.Todo
+import top.xiyang6666.lite_todo_list.core.model.TodoOccurrence
+import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
+import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateRevision
 import top.xiyang6666.lite_todo_list.core.sync.CalendarSnapshot
 import top.xiyang6666.lite_todo_list.core.sync.MemoryStateStore
 import top.xiyang6666.lite_todo_list.core.sync.OperationResult
@@ -28,6 +40,53 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 class CalendarServerTest {
+    @Test
+    fun syncsCalendarDeadlinesAndFindsThemInADayEndSnapshot() = testApplication {
+        application {
+            calendarServer(SyncServer(MemoryStateStore(ServerState())), maxSnapshotDays = 1) { "account" }
+        }
+        val id = Uuid.random()
+        val publication = LocalDate(2026, 12, 7)
+        val publishAt = Instant.parse("2026-12-07T09:00:00Z")
+        val deadline = Instant.parse("2028-03-14T00:00:00Z")
+        val rule = TodoPublicationRule(publication..publication, Recurrence.Daily, setOf(LocalTime(9, 0)))
+        val template = TodoTemplate("Annual report", "", listOf(rule), "UTC",
+            DeadlineRule.NthWeekdayInYearMonth(2, Month.MARCH, 2, DayOfWeek.MONDAY))
+        val history = TodoTemplateHistory(listOf(TodoTemplateRevision(Instant.parse("2026-12-01T00:00:00Z"), template)))
+
+        suspend fun sync(value: RecordValue): SyncResponse {
+            val request = SyncRequest(null, SyncOperation(Uuid.random(), id, null, value))
+            val response = client.post(SYNC_PATH) {
+                bearerAuth("token")
+                contentType(ContentType.Application.Json)
+                setBody(Json.encodeToString(request))
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+            return Json.decodeFromString(response.bodyAsText())
+        }
+        suspend fun snapshot(date: String): CalendarSnapshot {
+            val response = client.get("$SNAPSHOT_PATH?from=$date&to=$date&zone=UTC") { bearerAuth("token") }
+            assertEquals(HttpStatusCode.OK, response.status)
+            return Json.decodeFromString(response.bodyAsText())
+        }
+
+        val value = RecordValue.Template(history)
+        val result = sync(value)
+        assertEquals(OperationResult.Applied(1), result.result)
+        assertEquals(value, result.records.single().value)
+        val generated = snapshot("2028-03-13").todos.single()
+        assertEquals(publishAt, generated.publishAt)
+        assertEquals(deadline, generated.deadline)
+        assertTrue(generated.deadlineAtEndOfDay)
+        assertTrue(snapshot("2028-03-14").todos.isEmpty())
+
+        val completed = Todo("Annual report", "", deadline, TodoStatus.RESOLVED, publishAt)
+        val occurrence = TodoOccurrence(TodoOccurrenceId(id, publishAt), publication, completed, deadlineAtEndOfDay = true)
+        assertEquals(OperationResult.Applied(1), sync(RecordValue.Occurrence(occurrence)).result)
+        assertEquals(TodoStatus.RESOLVED, snapshot("2028-03-13").todos.single().status)
+        assertTrue(snapshot("2028-03-14").todos.isEmpty())
+    }
+
     @Test
     fun syncAndCalendarUseTheSameAuthenticatedAccount() = testApplication {
         application {

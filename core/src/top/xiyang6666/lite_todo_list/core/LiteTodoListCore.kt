@@ -1,7 +1,10 @@
 package top.xiyang6666.lite_todo_list.core
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRecord
@@ -31,7 +34,7 @@ import top.xiyang6666.lite_todo_list.core.sync.SyncTransport
 import top.xiyang6666.lite_todo_list.core.sync.projectCalendarSnapshot
 import top.xiyang6666.lite_todo_list.core.sync.recordKey
 import kotlin.time.Clock
-import kotlin.time.Duration
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** Use one store per device and authenticated account. Serialize calls to synchronize. */
@@ -57,6 +60,11 @@ class LiteTodoListCore(
     val todoTemplates: List<Item<TodoTemplate>>
         get() = items().mapNotNull { (value, meta) ->
             (value as? RecordValue.Template)?.history?.current?.let { Item(it, meta) }
+        }
+
+    val todoTemplateHistories: List<Item<TodoTemplateHistory>>
+        get() = items().mapNotNull { (value, meta) ->
+            (value as? RecordValue.Template)?.let { Item(it.history, meta) }
         }
 
     /** Todo snapshots deleted on this device, newest first. */
@@ -108,6 +116,35 @@ class LiteTodoListCore(
         return todoOccurrences(dates).filter { it.id.publishAt <= now }
     }
 
+    /** Published occurrences across the full recorded template history. */
+    fun publishedTodoOccurrences(now: Instant = clock.now()): List<TodoOccurrence> {
+        val items = items()
+        var first: LocalDate? = null
+        var last: LocalDate? = null
+        for ((value, _) in items) {
+            when (value) {
+                is RecordValue.Template -> for (revision in value.history.revisions) {
+                    val template = revision.template ?: continue
+                    if (revision.effectiveAt > now) continue
+                    val zone = TimeZone.of(template.zoneId)
+                    val start = revision.effectiveAt.toLocalDateTime(zone).date
+                    val end = now.toLocalDateTime(zone).date
+                    first = first?.let { minOf(it, start) } ?: start
+                    last = last?.let { maxOf(it, end) } ?: end
+                }
+                is RecordValue.Occurrence -> if (value.occurrence.id.publishAt <= now) {
+                    val date = value.occurrence.date
+                    first = first?.let { minOf(it, date) } ?: date
+                    last = last?.let { maxOf(it, date) } ?: date
+                }
+                else -> Unit
+            }
+        }
+        val start = first ?: return emptyList()
+        val end = checkNotNull(last)
+        return todoOccurrences(start..end, items).filter { it.id.publishAt <= now }
+    }
+
     /** Dates are inclusive in each template revision's own time zone. */
     fun scheduledTodoOccurrences(dates: LocalDateRange): List<TodoOccurrence> {
         val now = clock.now()
@@ -135,9 +172,9 @@ class LiteTodoListCore(
         title: String,
         description: String,
         rules: List<TodoPublicationRule>,
-        deadlineAfter: Duration,
+        deadlineRule: DeadlineRule,
         zone: TimeZone = defaultTimeZone,
-    ): Uuid = saveTodoTemplate(TodoTemplate(title, description, rules, zone.id, deadlineAfter))
+    ): Uuid = saveTodoTemplate(TodoTemplate(title, description, rules, zone.id, deadlineRule))
 
     fun saveTodoTemplate(template: TodoTemplate, id: Uuid = Uuid.random()): Uuid {
         store.update { state ->
@@ -294,9 +331,8 @@ class LiteTodoListCore(
         }
     }
 
-    private fun todoOccurrences(dates: LocalDateRange): List<TodoOccurrence> {
+    private fun todoOccurrences(dates: LocalDateRange, items: List<Item<RecordValue>> = items()): List<TodoOccurrence> {
         val occurrences = mutableMapOf<TodoOccurrenceId, TodoOccurrence>()
-        val items = items()
         for ((value, meta) in items) {
             if (value is RecordValue.Template) {
                 for (occurrence in value.history.occurrences(meta.id, dates)) occurrences[occurrence.id] = occurrence

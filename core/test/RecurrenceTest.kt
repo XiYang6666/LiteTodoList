@@ -5,6 +5,7 @@ import kotlinx.datetime.TimeZone
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.CalendarSelector
 import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
+import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventOccurrence
@@ -40,7 +41,7 @@ class RecurrenceTest {
             override fun now() = Instant.parse("2026-12-06T00:00:00Z")
         })
         val rule = TodoPublicationRule(dates, recurrence, setOf(LocalTime(9, 0), LocalTime(18, 0)))
-        core.createTodoTemplate("Check results", "", listOf(rule, rule), 1.hours, TimeZone.UTC)
+        core.createTodoTemplate("Check results", "", listOf(rule, rule), DeadlineRule.Elapsed(1.hours), TimeZone.UTC)
         val occurrences = core.scheduledTodoOccurrences(query)
         assertEquals(listOf(matched, matched), occurrences.map { it.date })
         assertEquals(listOf(Instant.parse("2026-12-21T09:00:00Z"), Instant.parse("2026-12-21T18:00:00Z")),
