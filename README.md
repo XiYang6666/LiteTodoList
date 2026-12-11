@@ -1,12 +1,17 @@
 # LiteTodoList
 
+> [!TIP]
+> **AI Slop 警告**
+>
+> 该项目包含大量未经审查的 AI 生成代码.
+
 LiteTodoList 的 monorepo 包含以下模块。
 
-| 模块 | 职责 |
-| --- | --- |
-| `core` | Kotlin Multiplatform 公共库，负责 Todo、Todo 模板、Event、重复规则、离线同步和快照计算。 |
-| `server` | Ktor Netty 服务端，负责鉴权、文件持久化、同步接口和电子日历快照接口。 |
-| `android-app` | Material 3 日程客户端，提供首页、待办、模板、事件和日历。 |
+| 模块          | 职责                                                                                     |
+|---------------|------------------------------------------------------------------------------------------|
+| `core`        | Kotlin Multiplatform 公共库，负责 Todo、Todo 模板、Event、重复规则、离线同步和快照计算。 |
+| `server`      | Ktor Netty 服务端，负责鉴权、文件持久化、同步接口和电子日历快照接口。                    |
+| `android-app` | Material 3 日程客户端，提供首页、待办、模板、事件和日历。                                |
 
 存储、网络和时钟通过 `StateStore`、`SyncTransport` 和 `Clock` 注入。独立的 `LiteTodoList-Core` 示例仓库仍提供平台适配器示例。
 
@@ -29,59 +34,70 @@ $env:LITE_TODO_TOKEN = [guid]::NewGuid().ToString()
 .\kotlin.bat run -m server
 ```
 
-| 环境变量 | 用途 | 默认值 |
-| --- | --- | --- |
-| `LITE_TODO_TOKEN` | 单账号启动配置的 Bearer Token | 必填 |
-| `LITE_TODO_ACCOUNT` | Token 对应的账号 ID | `local` |
-| `LITE_TODO_HOST` | 监听地址 | `127.0.0.1` |
-| `LITE_TODO_PORT` | 监听端口 | `8080` |
-| `LITE_TODO_STATE_FILE` | JSON 状态文件 | `.local/server-state.json` |
-| `LITE_TODO_MAX_SNAPSHOT_DAYS` | 单次快照查询的最大天数 | `366` |
+| 环境变量                      | 用途                          | 默认值                     |
+|-------------------------------|-------------------------------|----------------------------|
+| `LITE_TODO_TOKEN`             | 单账号启动配置的 Bearer Token | 必填                       |
+| `LITE_TODO_ACCOUNT`           | Token 对应的账号 ID           | `local`                    |
+| `LITE_TODO_HOST`              | 监听地址                      | `127.0.0.1`                |
+| `LITE_TODO_PORT`              | 监听端口                      | `8080`                     |
+| `LITE_TODO_STATE_FILE`        | JSON 状态文件                 | `.local/server-state.json` |
+| `LITE_TODO_MAX_SNAPSHOT_DAYS` | 单次快照查询的最大天数        | `366`                      |
 
 生产接入可向 `calendarServer` 注入账号解析函数。两个接口均要求 `Authorization: Bearer <token>`。
 
-- `POST /sync/v1` 使用公共库的 `SyncRequest` 与 `SyncResponse`，通过游标拉取服务端变更。客户端离线编辑会保存在本机。待办、模板和事件尚未发送的变更会按记录合并，模板合并时保留完整修订历史。已发送的请求可用原操作 ID 重试，版本冲突可由客户端选择保留本机版本或采用服务端版本。
-- `GET /calendar/v1/snapshot?from=2026-12-01&to=2026-12-31&zone=Asia%2FShanghai` 返回展开后的 Event 和 Todo，供客户端和电子日历读取。起止日期都计入范围，跨度受 `LITE_TODO_MAX_SNAPSHOT_DAYS` 限制。省略 `zone` 时使用账号默认时区，账号未设置时使用 UTC。
+- `POST /sync/v1` 使用公共库的 `SyncRequest` 与 `SyncResponse`
+  ，通过游标拉取服务端变更。客户端离线编辑会保存在本机。待办、模板和事件尚未发送的变更会按记录合并，模板合并时保留完整修订历史。已发送的请求可用原操作
+  ID 重试，版本冲突可由客户端选择保留本机版本或采用服务端版本。
+- `GET /calendar/v1/snapshot?from=2026-12-01&to=2026-12-31&zone=Asia%2FShanghai` 返回展开后的 Event 和
+  Todo，供客户端和电子日历读取。起止日期都计入范围，跨度受 `LITE_TODO_MAX_SNAPSHOT_DAYS` 限制。省略 `zone`
+  时使用账号默认时区，账号未设置时使用 UTC。
 
 ## 用 Docker 部署服务端
 
-在仓库根目录的 `.env` 文件中设置 `LITE_TODO_TOKEN`，也可以通过当前 shell 注入。首次部署时可用 `openssl rand -hex 32` 生成 Token，并为后续重启保留该值。
+在仓库根目录的 `.env` 文件中设置 `LITE_TODO_TOKEN`，也可以通过当前 shell 注入。首次部署时可用 `openssl rand -hex 32` 生成
+Token，并为后续重启保留该值。
 
 ```sh
 docker compose up -d --build
 ```
 
-默认通过宿主机的 `127.0.0.1:8080` 访问。使用 `LITE_TODO_BIND_ADDRESS` 和 `LITE_TODO_PUBLISHED_PORT` 调整宿主机监听地址和端口。外部客户端可通过 HTTPS 反向代理连接，继续使用相同的 Bearer Token。
+默认通过宿主机的 `127.0.0.1:8080` 访问。使用 `LITE_TODO_BIND_ADDRESS` 和 `LITE_TODO_PUBLISHED_PORT` 调整宿主机监听地址和端口。外部客户端可通过
+HTTPS 反向代理连接，继续使用相同的 Bearer Token。
 
-Compose 将状态文件 `/var/lib/litetodo/server-state.json` 存入 `server-data` 命名卷。重新构建镜像或重建容器时会继续使用该卷。`LITE_TODO_ACCOUNT` 和 `LITE_TODO_MAX_SNAPSHOT_DAYS` 也可在 `.env` 中设置。
+Compose 将状态文件 `/var/lib/litetodo/server-state.json` 存入 `server-data` 命名卷。重新构建镜像或重建容器时会继续使用该卷。
+`LITE_TODO_ACCOUNT` 和 `LITE_TODO_MAX_SNAPSHOT_DAYS` 也可在 `.env` 中设置。
 
 ## 使用 Android 客户端
 
 连接 Android 设备或启动模拟器后，运行 `kotlin.bat run -m android-app`。
 
-| 页面 | 可用操作 |
-| --- | --- |
-| 首页 | 点「新建」选择待办、模板或事件。活动默认显示当天，未完成待办默认按截止日期显示未来 7 天。两个范围可独立设置和保存，待办可选「不限时」。 |
+| 页面 | 可用操作                                                                                                                                                 |
+|------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 首页 | 点「新建」选择待办、模板或事件。活动默认显示当天，未完成待办默认按截止日期显示未来 7 天。两个范围可独立设置和保存，待办可选「不限时」。                  |
 | 待办 | 查看手动待办和已发布的重复待办。手动待办可定时发布、编辑、完成、删除或从本机回收站恢复。重复待办可以完成、跳过或重新打开，状态按每次发布单独保存和同步。 |
-| 模板 | 新建、编辑、停用或恢复重复待办模板。每条发布规则可填写多个日内发布时间。 |
-| 事件 | 新建、编辑或删除事件。每条规则可设为全天或包含多个日内时段，分时段事件使用其配置的时区。 |
-| 日历 | 周视图按周一到周日列出活动，月视图点选日期查看活动，年视图可跳到指定月份。 |
+| 模板 | 新建、编辑、停用或恢复重复待办模板。每条发布规则可填写多个日内发布时间。                                                                                 |
+| 事件 | 新建、编辑或删除事件。每条规则可设为全天或包含多个日内时段，分时段事件使用其配置的时区。                                                                 |
+| 日历 | 周视图按周一到周日列出活动，月视图点选日期查看活动，年视图可跳到指定月份。                                                                               |
 
 ### 重复条件和截止时间
 
-待办模板和事件都可在规则表单中选择「每天」「每周」或「高级规则」。高级规则中，同一条件组的条件必须全部满足（AND），任一组满足即可匹配（OR）。每条条件可选「包含」或「排除」。例如，在同一组包含周一、排除每月 1 日，就能匹配每月 1 日以外的周一。
+待办模板和事件都可在规则表单中选择「每天」「每周」或「高级规则」。高级规则中，同一条件组的条件必须全部满足（AND），任一组满足即可匹配（OR）。每条条件可选「包含」或「排除」。例如，在同一组包含周一、排除每月
+1 日，就能匹配每月 1 日以外的周一。
 
-重复待办支持固定时分，以及按日、周、月、年计算截止日期。日历规则可选「当天结束」或指定时刻。保存前按模板时区预览接下来最多 5 次的发布时间和截止时间。如目标日期不存在或截止不晚于发布，预览会标注原因，该次待办会跳过。
+重复待办支持固定时分，以及按日、周、月、年计算截止日期。日历规则可选「当天结束」或指定时刻。保存前按模板时区预览接下来最多 5
+次的发布时间和截止时间。如目标日期不存在或截止不晚于发布，预览会标注原因，该次待办会跳过。
 
 当前模板数据使用 `deadlineRule`。只包含旧 `deadlineAfter` 字段的模板需要转换成新格式后才能读取。
 
 ### 连接和同步
 
-未配置服务端时，可以直接在本地使用。首次在「设置」中填写服务器地址和 Bearer Token 后，会同步已有的离线编辑。应用启动时和点击「同步」时会发起同步。默认使用账号时区，账号尚未设置时使用设备时区。
+未配置服务端时，可以直接在本地使用。首次在「设置」中填写服务器地址和 Bearer Token
+后，会同步已有的离线编辑。应用启动时和点击「同步」时会发起同步。默认使用账号时区，账号尚未设置时使用设备时区。
 
-在 Android 模拟器连接同一台电脑上的服务端时，地址可用 `http://10.0.2.2:8080`。远程服务地址使用 HTTPS。
+在 Android 模拟器连接同一台电脑上的服务端时，地址可用 `http://10.0.2.2:8080`。远程服务地址支持 HTTP 和 HTTPS。
 
-Android 17 上，点击「同步」时允许应用访问本地网络。可用 `adb logcat -s LiteTodoSync` 查看 Android 端的连接结果，服务端会记录同步和快照请求的方法、路径和 HTTP 状态。
+Android 17 上，点击「同步」时允许应用访问本地网络。可用 `adb logcat -s LiteTodoSync` 查看 Android
+端的连接结果，服务端会记录同步和快照请求的方法、路径和 HTTP 状态。
 
 ## 本地发布
 
@@ -89,4 +105,5 @@ Android 17 上，点击「同步」时允许应用访问本地网络。可用 `a
 .\kotlin.bat publish mavenLocal
 ```
 
-示例仓库从本机 Maven 仓库读取 `top.xiyang6666:lite-todo-list-core:0.1.0-SNAPSHOT`。在 monorepo 内新增模块时，可以在该模块的 `dependencies` 中使用 `//core`。
+示例仓库从本机 Maven 仓库读取 `top.xiyang6666:lite-todo-list-core:0.1.0-SNAPSHOT`。在 monorepo 内新增模块时，可以在该模块的
+`dependencies` 中使用 `//core`。

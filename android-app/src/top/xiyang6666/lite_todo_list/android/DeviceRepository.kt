@@ -41,8 +41,8 @@ internal class Connection private constructor(val endpoint: URI, val token: Stri
                 "请输入有效的服务器地址"
             }
             val scheme = uri.scheme?.lowercase()
-            require(scheme == "https" || scheme == "http" && host in setOf("10.0.2.2", "127.0.0.1", "localhost")) {
-                "请使用 HTTPS。模拟器可用 http://10.0.2.2:8080"
+            require(scheme == "https" || scheme == "http") {
+                "请使用 HTTP 或 HTTPS 地址"
             }
             val path = uri.rawPath.trimEnd('/')
             val endpoint = URI("$scheme://${uri.rawAuthority}" + if (path.endsWith("/sync/v1")) path else "$path/sync/v1")

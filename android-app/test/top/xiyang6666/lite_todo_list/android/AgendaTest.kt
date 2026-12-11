@@ -90,12 +90,14 @@ class AgendaTest {
     }
 
     @Test
-    fun addressesKeepSyncPathAndPermitPlainHttpOnlyForLocalDevelopment() {
+    fun addressesKeepSyncPathAndPermitHttpAndHttps() {
         assertEquals("https://calendar.example/sync/v1",
             Connection.parse("https://calendar.example", "token").endpoint.toString())
+        assertEquals("http://calendar.example/sync/v1",
+            Connection.parse("http://calendar.example", "token").endpoint.toString())
         assertEquals("http://10.0.2.2:8080/sync/v1",
             Connection.parse("http://10.0.2.2:8080/sync/v1", "token").endpoint.toString())
-        assertFailsWith<IllegalArgumentException> { Connection.parse("http://calendar.example", "token") }
+        assertFailsWith<IllegalArgumentException> { Connection.parse("ftp://calendar.example", "token") }
         assertFailsWith<IllegalArgumentException> { Connection.parse("https://calendar.example", "bad token") }
     }
 
