@@ -27,7 +27,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Month
-import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.core.model.CalendarSelector
 import top.xiyang6666.lite_todo_list.core.model.Frequency
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
@@ -35,13 +34,10 @@ import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceRule
 
 @Composable
-internal fun AdvancedRecurrenceEditor(initial: Recurrence, close: () -> Unit, apply: (Recurrence) -> Unit) {
-    var groupsJson by rememberSaveable { mutableStateOf(Json.encodeToString(initial)) }
-    val recurrence = remember(groupsJson) { Json.decodeFromString<Recurrence>(groupsJson) }
+internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrence) -> Unit) {
     val groups = recurrence.conditions
     var editingGroup by rememberSaveable { mutableStateOf<Int?>(null) }
     var editingRule by rememberSaveable { mutableStateOf<Int?>(null) }
-    val scroll = rememberScrollState()
 
     fun edit(group: Int, rule: Int? = null) {
         editingRule = rule
@@ -61,49 +57,40 @@ internal fun AdvancedRecurrenceEditor(initial: Recurrence, close: () -> Unit, ap
                 if (ruleIndex == null) rules.add(rule) else rules[ruleIndex] = rule
                 updated[groupIndex] = RecurrenceCondition(rules)
             }
-            groupsJson = Json.encodeToString(Recurrence(updated))
+            update(Recurrence(updated))
             editingGroup = null
         }
-        return
     }
 
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("高级重复规则") },
-        text = {
-            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("任一条件组满足即可匹配（OR）。同组条件必须全部满足（AND）。")
-                groups.forEachIndexed { groupIndex, group ->
-                    OutlinedCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text("条件组 ${groupIndex + 1}", style = MaterialTheme.typography.titleSmall)
-                            group.rules.forEachIndexed { ruleIndex, rule ->
-                                HorizontalDivider(Modifier.padding(top = 4.dp))
-                                ConditionSummary(rule)
-                                Row {
-                                    TextButton(onClick = { edit(groupIndex, ruleIndex) }) { Text("编辑条件") }
-                                    if (group.rules.size > 1) TextButton(onClick = {
-                                        val updated = groups.toMutableList()
-                                        updated[groupIndex] = RecurrenceCondition(group.rules.filterIndexed { i, _ -> i != ruleIndex })
-                                        groupsJson = Json.encodeToString(Recurrence(updated))
-                                    }) { Text("移除条件") }
-                                }
-                            }
-                            Row {
-                                TextButton(onClick = { edit(groupIndex) }) { Text("添加条件") }
-                                if (groups.size > 1) TextButton(onClick = {
-                                    groupsJson = Json.encodeToString(Recurrence(groups.filterIndexed { i, _ -> i != groupIndex }))
-                                }) { Text("删除组") }
-                            }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("任一条件组满足即可匹配（OR）。同组条件必须全部满足（AND）。")
+        groups.forEachIndexed { groupIndex, group ->
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("条件组 ${groupIndex + 1}", style = MaterialTheme.typography.titleSmall)
+                    group.rules.forEachIndexed { ruleIndex, rule ->
+                        HorizontalDivider(Modifier.padding(top = 4.dp))
+                        ConditionSummary(rule)
+                        Row {
+                            TextButton(onClick = { edit(groupIndex, ruleIndex) }) { Text("编辑条件") }
+                            if (group.rules.size > 1) TextButton(onClick = {
+                                val updated = groups.toMutableList()
+                                updated[groupIndex] = RecurrenceCondition(group.rules.filterIndexed { i, _ -> i != ruleIndex })
+                                update(Recurrence(updated))
+                            }) { Text("移除条件") }
                         }
                     }
+                    Row {
+                        TextButton(onClick = { edit(groupIndex) }) { Text("添加条件") }
+                        if (groups.size > 1) TextButton(onClick = {
+                            update(Recurrence(groups.filterIndexed { i, _ -> i != groupIndex }))
+                        }) { Text("删除组") }
+                    }
                 }
-                TextButton(onClick = { edit(groups.size) }) { Text("添加条件组") }
             }
-        },
-        confirmButton = { TextButton(onClick = { apply(recurrence) }) { Text("应用高级规则") } },
-        dismissButton = { TextButton(onClick = close) { Text("取消") } },
-    )
+        }
+        TextButton(onClick = { edit(groups.size) }) { Text("添加条件组") }
+    }
 }
 
 internal enum class SelectorKind(val label: String, val subtitle: String, val hint: String = subtitle) {

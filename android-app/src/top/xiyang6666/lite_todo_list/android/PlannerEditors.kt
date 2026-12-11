@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -216,26 +217,12 @@ internal fun ScheduleRuleDialog(
     var advancedJson by rememberSaveable {
         mutableStateOf(existing?.takeIf { it != Recurrence.Daily && simple == null }?.let { Json.encodeToString(it) })
     }
-    var editingAdvanced by rememberSaveable { mutableStateOf(false) }
     var from by rememberSaveable { mutableStateOf(initialDates.start.toString()) }
     var through by rememberSaveable { mutableStateOf(initialDates.endInclusive.toString()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
 
-    if (editingAdvanced) {
-        val recurrence = remember(advancedJson, pattern, days) {
-            advancedJson?.let { Json.decodeFromString<Recurrence>(it) }
-                ?: days.decodeWeekdays().takeIf { pattern == RulePattern.WEEKDAYS && it.isNotEmpty() }?.let(::weeklyRecurrence)
-                ?: Recurrence.Daily
-        }
-        AdvancedRecurrenceEditor(recurrence, { editingAdvanced = false }) {
-            advancedJson = Json.encodeToString(it)
-            pattern = RulePattern.ADVANCED
-            editingAdvanced = false
-            error = null
-        }
-        return
-    }
+    val advanced = remember(advancedJson) { advancedJson?.let { Json.decodeFromString<Recurrence>(it) } }
 
     AlertDialog(
         onDismissRequest = close,
@@ -246,26 +233,31 @@ internal fun ScheduleRuleDialog(
             }
         },
         text = { Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DateRangeFields(from, { from = it }, through, { through = it })
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (option in RulePattern.entries) {
                     FilterChip(pattern == option, {
-                        if (option == RulePattern.ADVANCED) {
-                            editingAdvanced = true
-                        } else {
-                            pattern = option
-                            error = null
+                        if (option == RulePattern.ADVANCED && advancedJson == null) {
+                            val weekdays = days.decodeWeekdays()
+                            advancedJson = Json.encodeToString(
+                                if (pattern == RulePattern.WEEKDAYS && weekdays.isNotEmpty()) weeklyRecurrence(weekdays)
+                                else Recurrence.Daily,
+                            )
                         }
+                        pattern = option
+                        error = null
                     }, label = { Text(option.label) })
                 }
             }
-            if (pattern == RulePattern.WEEKDAYS) {
-                WeekdayPicker(days.decodeWeekdays()) { days = it.encodeWeekdays() }
+            when (pattern) {
+                RulePattern.DAILY -> Unit
+                RulePattern.WEEKDAYS -> WeekdayPicker(days.decodeWeekdays()) { days = it.encodeWeekdays() }
+                RulePattern.ADVANCED -> AdvancedRecurrenceEditor(checkNotNull(advanced)) {
+                    advancedJson = Json.encodeToString(it)
+                    error = null
+                }
             }
-            if (pattern == RulePattern.ADVANCED) {
-                val count = remember(advancedJson) { Json.decodeFromString<Recurrence>(checkNotNull(advancedJson)).conditions.size }
-                Text("已设置 $count 个条件组。点「高级规则」编辑。", style = MaterialTheme.typography.bodySmall)
-            }
-            DateRangeFields(from, { from = it }, through, { through = it })
+            HorizontalDivider()
             fields()
         } },
         confirmButton = {
@@ -274,7 +266,7 @@ internal fun ScheduleRuleDialog(
                     val dates = requireNotNull(parseDates(from, through)) { "请输入有效的起止日期" }
                     val recurrence = when (pattern) {
                         RulePattern.DAILY -> Recurrence.Daily
-                        RulePattern.ADVANCED -> Json.decodeFromString<Recurrence>(checkNotNull(advancedJson))
+                        RulePattern.ADVANCED -> checkNotNull(advanced)
                         RulePattern.WEEKDAYS -> {
                             val weekdays = days.decodeWeekdays()
                             require(weekdays.isNotEmpty()) { "请选择每周发生的星期" }
