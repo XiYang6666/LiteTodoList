@@ -29,10 +29,10 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.serialization.json.Json
-import top.xiyang6666.lite_todo_list.core.model.CalendarSelector
+import top.xiyang6666.lite_todo_list.core.model.DateSelector
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
-import top.xiyang6666.lite_todo_list.core.model.RecurrenceRule
+import top.xiyang6666.lite_todo_list.core.model.RecurrenceConditionGroup
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
@@ -54,7 +54,7 @@ internal fun HomeRangeDialog(
     val options = RangeOption.entries.filter { allowAll || it != RangeOption.ALL }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (allowAll) "首页待办范围" else "首页活动范围") },
+        title = { Text(if (allowAll) "首页待办截止日期范围" else "首页事件范围") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (row in options.chunked(2)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,7 +174,7 @@ internal fun TemplateEditor(
     )
 }
 
-private enum class RulePattern(val label: String) { DAILY("每天"), WEEKDAYS("每周"), ADVANCED("高级规则") }
+private enum class RulePattern(val label: String) { DAILY("每天"), WEEKDAYS("每周"), ADVANCED("高级条件") }
 
 @Composable
 private fun PublicationRuleEditor(
@@ -186,12 +186,12 @@ private fun PublicationRuleEditor(
     var times by rememberSaveable { mutableStateOf(rule?.times?.sorted()?.joinToString(", ").orEmpty().ifBlank { "09:00" }) }
     ScheduleRuleDialog("发布规则", rule?.dateRange ?: today..today.plus(1, DateTimeUnit.YEAR),
         rule?.recurrence, close, fields = {
-            OutlinedTextField(times, { times = it }, Modifier.fillMaxWidth(), label = { Text("发布时间点") },
-                supportingText = { Text("多个时间用逗号分隔，例如 09:00, 18:00") })
+            OutlinedTextField(times, { times = it }, Modifier.fillMaxWidth(), label = { Text("发布时间") },
+                supportingText = { Text("多个发布时间用逗号分隔，例如 09:00, 18:00") })
         }) { dates, recurrence ->
         val clockTimes = times.split(',', '，').map {
             runCatching { LocalTime.parse(it.trim()) }.getOrNull()
-                ?: throw IllegalArgumentException("请输入有效的发布时间点，例如 09:00")
+                ?: throw IllegalArgumentException("请输入有效的发布时间，例如 09:00")
         }.toSet()
         save(TodoPublicationRule(dates, recurrence, clockTimes))
     }
@@ -206,8 +206,8 @@ internal fun ScheduleRuleDialog(
     fields: @Composable () -> Unit,
     apply: (LocalDateRange, Recurrence) -> Unit,
 ) {
-    val simple = (existing?.conditions?.singleOrNull()?.rules?.singleOrNull()
-        as? RecurrenceRule.Include)?.selector as? CalendarSelector.DaysOfWeek
+    val simple = (existing?.conditionGroups?.singleOrNull()?.conditions?.singleOrNull()
+        as? RecurrenceCondition.Include)?.selector as? DateSelector.DaysOfWeek
     var pattern by rememberSaveable { mutableStateOf(when {
         existing == null || existing == Recurrence.Daily -> RulePattern.DAILY
         simple != null -> RulePattern.WEEKDAYS
@@ -234,6 +234,7 @@ internal fun ScheduleRuleDialog(
         },
         text = { Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DateRangeFields(from, { from = it }, through, { through = it })
+            Text("重复设置", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (option in RulePattern.entries) {
                     FilterChip(pattern == option, {
@@ -269,7 +270,7 @@ internal fun ScheduleRuleDialog(
                         RulePattern.ADVANCED -> checkNotNull(advanced)
                         RulePattern.WEEKDAYS -> {
                             val weekdays = days.decodeWeekdays()
-                            require(weekdays.isNotEmpty()) { "请选择每周发生的星期" }
+                            require(weekdays.isNotEmpty()) { "请至少选择一周中的一天" }
                             weeklyRecurrence(weekdays)
                         }
                     }
@@ -284,7 +285,7 @@ internal fun ScheduleRuleDialog(
 }
 
 private fun weeklyRecurrence(days: Set<DayOfWeek>): Recurrence =
-    Recurrence(listOf(RecurrenceCondition(listOf(RecurrenceRule.Include(CalendarSelector.DaysOfWeek(days))))))
+    Recurrence(listOf(RecurrenceConditionGroup(listOf(RecurrenceCondition.Include(DateSelector.DaysOfWeek(days))))))
 
 @Composable
 private fun DateRangeFields(from: String, setFrom: (String) -> Unit, through: String, setThrough: (String) -> Unit) {

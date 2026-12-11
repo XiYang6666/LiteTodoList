@@ -76,12 +76,12 @@ class SyncServer(
             return account.withReceipt(operation, OperationResult.Conflict)
         }
         if (current != null && current.value == operation.value &&
-            (operation.value is RecordValue.Task || operation.value == null)) {
+            (operation.value is RecordValue.Todo || operation.value == null)) {
             return account.withReceipt(operation, OperationResult.Applied(current.version))
         }
-        val previousTemplate = current?.value as? RecordValue.Template
+        val previousTemplate = current?.value as? RecordValue.TodoTemplateHistory
         if (previousTemplate != null) {
-            val template = requireNotNull(operation.value as? RecordValue.Template) {
+            val template = requireNotNull(operation.value as? RecordValue.TodoTemplateHistory) {
                 "Stop the template to retain its history"
             }
             val previous = previousTemplate.history.revisions

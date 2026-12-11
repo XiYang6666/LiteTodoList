@@ -108,12 +108,12 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun saveTask(id: Uuid?, title: String, description: String, deadline: Instant, publishAt: Instant?) =
+    fun saveTodo(id: Uuid?, title: String, description: String, deadline: Instant, publishAt: Instant?) =
         change("保存待办失败") {
-            if (id == null) saveTodo(Todo(title, description, deadline, TodoStatus.PENDING, publishAt))
+            if (id == null) this.saveTodo(Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt))
             else {
                 val previous = todoList.first { it.meta.id == id }.item
-                saveTodo(previous.copy(title = title, description = description, deadline = deadline, publishAt = publishAt), id)
+                this.saveTodo(previous.copy(title = title, description = description, deadline = deadline, publishAt = publishAt), id)
             }
         }
 
@@ -125,23 +125,21 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
 
     fun deleteEvent(id: Uuid) = change("删除事件失败") { delete(id) }
 
-    fun recoverTodo(id: Uuid) = change("恢复待办失败") { restoreTodo(id) }
+    fun restoreTodo(id: Uuid) = change("还原待办失败") { this.restoreTodo(id) }
 
-    fun saveTemplate(id: Uuid?, template: TodoTemplate) = change("保存模板失败") {
+    fun saveTemplate(id: Uuid?, template: TodoTemplate) = change("保存待办模板失败") {
         if (id == null) saveTodoTemplate(template) else saveTodoTemplate(template, id)
     }
 
-    fun stopTemplate(id: Uuid) = change("停用模板失败") { stopTodoTemplate(id) }
+    fun stopTemplate(id: Uuid) = change("停用待办模板失败") { stopTodoTemplate(id) }
 
-    fun resumeTemplate(id: Uuid) = change("恢复模板失败") {
+    fun resumeTemplate(id: Uuid) = change("重新启用待办模板失败") {
         val history = todoTemplateHistories.first { it.meta.id == id }.item
         saveTodoTemplate(history.lastTemplate, id)
     }
 
-    fun toggleTodo(todo: CalendarTodo, done: Boolean) = change("更新待办失败") { setDone(todo, done) }
-
-    fun setTodoSkipped(todo: CalendarTodo, skipped: Boolean) = change("更新待办失败") {
-        setStatus(todo, if (skipped) TodoStatus.SKIPPED else TodoStatus.PENDING)
+    fun setTodoStatus(todo: CalendarTodo, status: TodoStatus) = change("更新待办失败") {
+        this.setTodoStatus(todo, status)
     }
 
     fun resolve(conflict: SyncConflict, keepLocal: Boolean) = change("处理冲突失败", sync = keepLocal) {
@@ -161,7 +159,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
                 val next = withContext(Dispatchers.IO) { repository.connect(connection) }
                 open(next, promptForPermission = true)
             } catch (error: Exception) {
-                displayError(error, "无法保存连接设置")
+                displayError(error, "无法保存同步设置")
             }
         }
     }
@@ -203,7 +201,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
                 Log.w(SYNC_LOG, "Sync failed: ${error.javaClass.simpleName}")
                 val message = when (error) {
                     is HttpStatusException -> if (error.status == 401 || error.status == 403) {
-                        "认证失败，请检查 Token"
+                        "认证失败，请检查 Bearer Token"
                     } else "服务器返回 HTTP ${error.status}"
                     is UnknownHostException -> "找不到服务器，请检查地址"
                     is SocketTimeoutException -> "连接服务器超时，将保留本地更改"

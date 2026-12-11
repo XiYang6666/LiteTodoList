@@ -30,7 +30,7 @@ import kotlin.uuid.Uuid
 
 class TodoSyncCoalescingTest {
     private val now = Instant.parse("2026-12-10T10:00:00Z")
-    private val todo = Todo("Task", "", now + 8.hours, TodoStatus.PENDING)
+    private val todo = Todo("Todo", "", now + 8.hours, TodoStatus.INCOMPLETE)
 
     @Test
     fun mergesUnsentCreationAndRepeatedTogglesAndDropsRevertedEdits() {
@@ -38,20 +38,20 @@ class TodoSyncCoalescingTest {
         val core = LiteTodoListCore(store)
         val id = core.saveTodo(todo)
         repeat(4) {
-            core.setTodoStatus(id, TodoStatus.RESOLVED)
-            core.setTodoStatus(id, TodoStatus.PENDING)
+            core.setTodoStatus(id, TodoStatus.COMPLETED)
+            core.setTodoStatus(id, TodoStatus.INCOMPLETE)
         }
         assertTrue(store.read().pending.isEmpty())
         val creation = store.read().recordDrafts.getValue(id.toString()).operation
-        assertEquals(RecordValue.Task(todo), creation.value)
+        assertEquals(RecordValue.Todo(todo), creation.value)
         assertNull(creation.baseVersion)
         core.synchronize { request ->
             assertEquals(creation, request.operation)
             SyncResponse(1, listOf(VersionedRecord(id, 1, now, creation.value)), OperationResult.Applied(1))
         }
 
-        core.setTodoStatus(id, TodoStatus.RESOLVED)
-        core.setTodoStatus(id, TodoStatus.PENDING)
+        core.setTodoStatus(id, TodoStatus.COMPLETED)
+        core.setTodoStatus(id, TodoStatus.INCOMPLETE)
         core.synchronize { request ->
             assertNull(request.operation)
             SyncResponse(1, emptyList())
@@ -77,11 +77,11 @@ class TodoSyncCoalescingTest {
 
         val store = open()
         val restarted = LiteTodoListCore(store)
-        restarted.setTodoStatus(id, TodoStatus.RESOLVED)
-        restarted.setTodoStatus(id, TodoStatus.PENDING)
+        restarted.setTodoStatus(id, TodoStatus.COMPLETED)
+        restarted.setTodoStatus(id, TodoStatus.INCOMPLETE)
         assertEquals(listOf(submitted), store.read().pending.map { it.operation })
         assertEquals(submitted.value, store.read().recordDrafts.getValue(id.toString()).operation.value)
-        restarted.setTodoStatus(id, TodoStatus.RESOLVED)
+        restarted.setTodoStatus(id, TodoStatus.COMPLETED)
         var requests = 0
         restarted.synchronize { request ->
             val operation = checkNotNull(request.operation)
@@ -90,7 +90,7 @@ class TodoSyncCoalescingTest {
                 assertEquals(submitted, operation)
             } else {
                 assertEquals(1L, operation.baseVersion)
-                assertEquals(RecordValue.Task(todo.copy(status = TodoStatus.RESOLVED)), operation.value)
+                assertEquals(RecordValue.Todo(todo.copy(status = TodoStatus.COMPLETED)), operation.value)
             }
             SyncResponse(version, listOf(VersionedRecord(id, version, now, operation.value)), OperationResult.Applied(version))
         }
@@ -109,19 +109,19 @@ class TodoSyncCoalescingTest {
             SyncResponse(1, listOf(VersionedRecord(id, 1, now, operation.value)), OperationResult.Applied(1))
         }
 
-        core.setTodoStatus(id, TodoStatus.RESOLVED)
+        core.setTodoStatus(id, TodoStatus.COMPLETED)
         core.synchronize { request ->
             val operation = checkNotNull(request.operation)
-            assertEquals(RecordValue.Task(todo.copy(status = TodoStatus.RESOLVED)), operation.value)
-            core.setTodoStatus(id, TodoStatus.PENDING)
+            assertEquals(RecordValue.Todo(todo.copy(status = TodoStatus.COMPLETED)), operation.value)
+            core.setTodoStatus(id, TodoStatus.INCOMPLETE)
             assertEquals(1L, store.read().records.getValue(id.toString()).version)
-            assertEquals(RecordValue.Task(todo), store.read().recordDrafts.getValue(id.toString()).operation.value)
+            assertEquals(RecordValue.Todo(todo), store.read().recordDrafts.getValue(id.toString()).operation.value)
             SyncResponse(2, listOf(VersionedRecord(id, 2, now, operation.value)), OperationResult.Applied(2))
         }
         core.synchronize { request ->
             val operation = checkNotNull(request.operation)
             assertEquals(2L, operation.baseVersion)
-            assertEquals(RecordValue.Task(todo), operation.value)
+            assertEquals(RecordValue.Todo(todo), operation.value)
             SyncResponse(3, listOf(VersionedRecord(id, 3, now, operation.value)), OperationResult.Applied(3))
         }
         assertTrue(store.read().recordDrafts.isEmpty())
@@ -140,8 +140,8 @@ class TodoSyncCoalescingTest {
                 error("Response lost after upload")
             }
         }
-        core.setTodoStatus(id, TodoStatus.RESOLVED)
-        core.setTodoStatus(id, TodoStatus.PENDING)
+        core.setTodoStatus(id, TodoStatus.COMPLETED)
+        core.setTodoStatus(id, TodoStatus.INCOMPLETE)
         assertEquals(1, store.read().recordDrafts.size)
         core.synchronize { request ->
             assertEquals(submitted, request.operation)
@@ -164,25 +164,25 @@ class TodoSyncCoalescingTest {
         core.createTodoTemplate("Repeated", "", listOf(rule), DeadlineRule.Elapsed(8.hours), TimeZone.UTC)
         clock.time = now + 3.hours
         val (morning, noon) = core.publishedTodoOccurrences(date..date)
-        core.setTodoOccurrenceStatus(morning.id, TodoStatus.RESOLVED)
-        core.setTodoOccurrenceStatus(noon.id, TodoStatus.RESOLVED)
-        core.setTodoOccurrenceStatus(morning.id, TodoStatus.PENDING)
+        core.setTodoStatus(morning.id, TodoStatus.COMPLETED)
+        core.setTodoStatus(noon.id, TodoStatus.COMPLETED)
+        core.setTodoStatus(morning.id, TodoStatus.INCOMPLETE)
 
-        val occurrences = store.read().pending.mapNotNull { it.operation.value as? RecordValue.Occurrence }
+        val occurrences = store.read().pending.mapNotNull { it.operation.value as? RecordValue.TodoOccurrence }
         assertEquals(listOf(noon.id), occurrences.map { it.occurrence.id })
-        assertEquals(TodoStatus.RESOLVED, occurrences.single().occurrence.todo.status)
+        assertEquals(TodoStatus.COMPLETED, occurrences.single().occurrence.todo.status)
     }
 
     @Test
     fun treatsEditsWithoutTheNewFieldAsPotentiallySubmitted() {
         val id = Uuid.random()
-        val operation = SyncOperation(Uuid.random(), id, null, RecordValue.Task(todo))
+        val operation = SyncOperation(Uuid.random(), id, null, RecordValue.Todo(todo))
         val legacy = Json.encodeToString(ClientState(pending = listOf(PendingEdit(operation, now))))
         assertTrue("\"submitted\"" !in legacy)
         val store = JsonStateStore(TextDisk(legacy), ClientState.serializer(), ClientState())
-        LiteTodoListCore(store).setTodoStatus(id, TodoStatus.RESOLVED)
+        LiteTodoListCore(store).setTodoStatus(id, TodoStatus.COMPLETED)
         assertEquals(operation, store.read().pending.single().operation)
-        assertEquals(RecordValue.Task(todo.copy(status = TodoStatus.RESOLVED)),
+        assertEquals(RecordValue.Todo(todo.copy(status = TodoStatus.COMPLETED)),
             store.read().recordDrafts.getValue(id.toString()).operation.value)
     }
 
@@ -192,7 +192,7 @@ class TodoSyncCoalescingTest {
         val deletion = SyncOperation(Uuid.random(), id, 1, null)
         val legacy = ClientState(
             cursor = 1,
-            records = mapOf(id.toString() to VersionedRecord(id, 1, now, RecordValue.Task(todo))),
+            records = mapOf(id.toString() to VersionedRecord(id, 1, now, RecordValue.Todo(todo))),
             pending = listOf(PendingEdit(deletion, now, submitted = false, todoDeletion = true)),
         )
         val disk = TextDisk(Json.encodeToString(legacy))

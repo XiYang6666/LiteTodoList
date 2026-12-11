@@ -47,7 +47,7 @@ data class TodoTemplate(
 
     internal fun occurrence(templateId: Uuid, date: LocalDate, publishAt: Instant, zone: TimeZone): TodoOccurrence? {
         val due = deadlineRule.resolve(publishAt, zone) as? DeadlineResolution.Resolved ?: return null
-        val todo = Todo(title, description, due.deadline, TodoStatus.PENDING, publishAt)
+        val todo = Todo(title, description, due.deadline, TodoStatus.INCOMPLETE, publishAt)
         return TodoOccurrence(TodoOccurrenceId(templateId, publishAt), date, todo, due.atEndOfDay)
     }
 

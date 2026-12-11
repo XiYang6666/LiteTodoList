@@ -16,8 +16,14 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.Month
 import kotlinx.serialization.json.Json
+import top.xiyang6666.lite_todo_list.core.model.DateSelector
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
+import top.xiyang6666.lite_todo_list.core.model.Event
+import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
+import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
+import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
+import top.xiyang6666.lite_todo_list.core.model.RecurrenceConditionGroup
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrence
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
@@ -70,7 +76,7 @@ class CalendarServerTest {
             return Json.decodeFromString(response.bodyAsText())
         }
 
-        val value = RecordValue.Template(history)
+        val value = RecordValue.TodoTemplateHistory(history)
         val result = sync(value)
         assertEquals(OperationResult.Applied(1), result.result)
         assertEquals(value, result.records.single().value)
@@ -80,10 +86,10 @@ class CalendarServerTest {
         assertTrue(generated.deadlineAtEndOfDay)
         assertTrue(snapshot("2028-03-14").todos.isEmpty())
 
-        val completed = Todo("Annual report", "", deadline, TodoStatus.RESOLVED, publishAt)
+        val completed = Todo("Annual report", "", deadline, TodoStatus.COMPLETED, publishAt)
         val occurrence = TodoOccurrence(TodoOccurrenceId(id, publishAt), publication, completed, deadlineAtEndOfDay = true)
-        assertEquals(OperationResult.Applied(1), sync(RecordValue.Occurrence(occurrence)).result)
-        assertEquals(TodoStatus.RESOLVED, snapshot("2028-03-13").todos.single().status)
+        assertEquals(OperationResult.Applied(1), sync(RecordValue.TodoOccurrence(occurrence)).result)
+        assertEquals(TodoStatus.COMPLETED, snapshot("2028-03-13").todos.single().status)
         assertTrue(snapshot("2028-03-14").todos.isEmpty())
     }
 
@@ -98,8 +104,8 @@ class CalendarServerTest {
                 }
             }
         }
-        val todo = Todo("Publish report", "", Instant.parse("2026-12-15T10:00:00Z"), TodoStatus.PENDING)
-        val operation = SyncOperation(Uuid.random(), Uuid.random(), null, RecordValue.Task(todo))
+        val todo = Todo("Publish report", "", Instant.parse("2026-12-15T10:00:00Z"), TodoStatus.INCOMPLETE)
+        val operation = SyncOperation(Uuid.random(), Uuid.random(), null, RecordValue.Todo(todo))
 
         suspend fun sync(request: SyncRequest): SyncResponse {
             val response = client.post(SYNC_PATH) {
@@ -121,6 +127,21 @@ class CalendarServerTest {
         val conflicting = operation.copy(operationId = Uuid.random())
         assertEquals(OperationResult.Conflict, sync(SyncRequest(original.cursor, conflicting)).result)
 
+        val eventDate = LocalDate(2026, 12, 7)
+        val recurrence = Recurrence(conditionGroups = listOf(
+            RecurrenceConditionGroup(conditions = listOf(
+                RecurrenceCondition.Include(DateSelector.DaysOfWeek(setOf(DayOfWeek.MONDAY))),
+            )),
+        ))
+        val event = Event("Planning", "", rules = listOf(
+            EventRule(eventDate..LocalDate(2026, 12, 13), EventDaySchedule.AllDay, recurrence),
+        ))
+        val eventId = Uuid.random()
+        val eventValue = RecordValue.Event(event)
+        val eventSync = sync(SyncRequest(original.cursor, SyncOperation(Uuid.random(), eventId, null, eventValue)))
+        assertEquals(OperationResult.Applied(1), eventSync.result)
+        assertEquals(eventValue, eventSync.records.single().value)
+
         val query = "$SNAPSHOT_PATH?from=2026-12-01&to=2026-12-31"
         val unauthorized = client.get(query)
         assertEquals(HttpStatusCode.Unauthorized, unauthorized.status)
@@ -134,8 +155,13 @@ class CalendarServerTest {
         val calendar = Json.decodeFromString<CalendarSnapshot>(snapshot.bodyAsText())
         assertEquals("Asia/Shanghai", calendar.zone)
         assertEquals(todo.title, calendar.todos.single().title)
+        val calendarEvent = calendar.events.single()
+        assertEquals(eventId, calendarEvent.eventId)
+        assertEquals(eventDate, calendarEvent.date)
         val otherAccount = client.get(query) { bearerAuth("token-b") }
-        assertTrue(Json.decodeFromString<CalendarSnapshot>(otherAccount.bodyAsText()).todos.isEmpty())
+        val otherCalendar = Json.decodeFromString<CalendarSnapshot>(otherAccount.bodyAsText())
+        assertTrue(otherCalendar.todos.isEmpty())
+        assertTrue(otherCalendar.events.isEmpty())
     }
 
     @Test

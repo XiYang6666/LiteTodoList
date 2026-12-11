@@ -3,17 +3,17 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
-import top.xiyang6666.lite_todo_list.core.model.CalendarSelector
+import top.xiyang6666.lite_todo_list.core.model.DateSelector
 import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventOccurrence
-import top.xiyang6666.lite_todo_list.core.model.EventRecord
+import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.model.Frequency
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
-import top.xiyang6666.lite_todo_list.core.model.RecurrenceRule
+import top.xiyang6666.lite_todo_list.core.model.RecurrenceConditionGroup
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.occurrences
 import kotlin.test.Test
@@ -29,12 +29,12 @@ class RecurrenceTest {
     fun todoAndEventUseTheRuleStartAsAnchorForTheSameQueryWindow() {
         val dates = LocalDate(2026, 12, 7)..LocalDate(2026, 12, 27)
         val query = LocalDate(2026, 12, 14)..dates.endInclusive
-        val recurrence = Recurrence(listOf(RecurrenceCondition(listOf(
-            RecurrenceRule.Include(CalendarSelector.Every(2, Frequency.WEEK)),
-            RecurrenceRule.Include(CalendarSelector.DaysOfWeek(setOf(DayOfWeek.MONDAY))),
+        val recurrence = Recurrence(listOf(RecurrenceConditionGroup(listOf(
+            RecurrenceCondition.Include(DateSelector.Every(2, Frequency.WEEK)),
+            RecurrenceCondition.Include(DateSelector.DaysOfWeek(setOf(DayOfWeek.MONDAY))),
         ))))
         val matched = LocalDate(2026, 12, 21)
-        val event = Event("Training", "", listOf(EventRecord(dates, EventDaySchedule.AllDay, recurrence)))
+        val event = Event("Training", "", listOf(EventRule(dates, EventDaySchedule.AllDay, recurrence)))
         assertEquals(listOf(matched), event.occurrences(query).map { it.date })
 
         val core = LiteTodoListCore(clock = object : Clock {
@@ -49,24 +49,24 @@ class RecurrenceTest {
     }
 
     @Test
-    fun combinesGroupsAndRulesAndDeduplicatesOccurrences() {
+    fun combinesConditionGroupsAndDeduplicatesOccurrences() {
         val from = LocalDate(2026, 12, 1)
         val through = LocalDate(2026, 12, 16)
         val dates = from..through
-        val rule = Recurrence(listOf(
-            RecurrenceCondition(listOf(
-                RecurrenceRule.Include(CalendarSelector.Every(2, Frequency.WEEK)),
-                RecurrenceRule.Include(CalendarSelector.DaysOfWeek(setOf(DayOfWeek.WEDNESDAY))),
-                RecurrenceRule.Exclude(CalendarSelector.DaysOfMonth(setOf(2))),
+        val recurrence = Recurrence(listOf(
+            RecurrenceConditionGroup(listOf(
+                RecurrenceCondition.Include(DateSelector.Every(2, Frequency.WEEK)),
+                RecurrenceCondition.Include(DateSelector.DaysOfWeek(setOf(DayOfWeek.WEDNESDAY))),
+                RecurrenceCondition.Exclude(DateSelector.DaysOfMonth(setOf(2))),
             )),
-            RecurrenceCondition(listOf(RecurrenceRule.Include(CalendarSelector.DaysOfMonth(setOf(12, 16))))),
+            RecurrenceConditionGroup(listOf(RecurrenceCondition.Include(DateSelector.DaysOfMonth(setOf(12, 16))))),
         ))
         val slots = EventDaySchedule.TimeSlots(listOf(
             DayTimeSlot(LocalTime(9, 0), 1.hours),
             DayTimeSlot(LocalTime(15, 0), 1.hours),
         ))
-        val timed = EventRecord(dates, slots, rule)
-        val allDay = EventRecord(dates, EventDaySchedule.AllDay, rule)
+        val timed = EventRule(dates, slots, recurrence)
+        val allDay = EventRule(dates, EventDaySchedule.AllDay, recurrence)
         val event = Event("Training", "", listOf(timed, allDay, timed), "Asia/Shanghai")
 
         val instances = event.occurrences(dates)
@@ -80,9 +80,9 @@ class RecurrenceTest {
     fun monthsWithoutRequestedDayAreSkipped() {
         val dates = LocalDate(2028, 1, 30)..LocalDate(2028, 3, 31)
         val recurrence = Recurrence(listOf(
-            RecurrenceCondition(listOf(RecurrenceRule.Include(CalendarSelector.DaysOfMonth(setOf(31))))),
+            RecurrenceConditionGroup(listOf(RecurrenceCondition.Include(DateSelector.DaysOfMonth(setOf(31))))),
         ))
-        val event = Event("Month end", "", listOf(EventRecord(dates, EventDaySchedule.AllDay, recurrence)))
+        val event = Event("Month end", "", listOf(EventRule(dates, EventDaySchedule.AllDay, recurrence)))
         assertEquals(listOf(LocalDate(2028, 1, 31), dates.endInclusive), event.occurrences(dates).map { it.date })
     }
 
@@ -93,7 +93,7 @@ class RecurrenceTest {
         fun occurrence(date: LocalDate, time: LocalTime): List<EventOccurrence> {
             val schedule = EventDaySchedule.TimeSlots(listOf(DayTimeSlot(time, 1.hours)))
             val event = Event("Clock change", "",
-                listOf(EventRecord(date..date, schedule, Recurrence.Daily)), "America/New_York")
+                listOf(EventRule(date..date, schedule, Recurrence.Daily)), "America/New_York")
             return event.occurrences(date..date)
         }
 
@@ -105,8 +105,8 @@ class RecurrenceTest {
     @Test
     fun malformedRulesAndSlotsAreRejected() {
         assertFailsWith<IllegalArgumentException> { Recurrence(emptyList()) }
-        assertFailsWith<IllegalArgumentException> { RecurrenceCondition(emptyList()) }
-        assertFailsWith<IllegalArgumentException> { CalendarSelector.Every(0, Frequency.DAY) }
+        assertFailsWith<IllegalArgumentException> { RecurrenceConditionGroup(emptyList()) }
+        assertFailsWith<IllegalArgumentException> { DateSelector.Every(0, Frequency.DAY) }
         assertFailsWith<IllegalArgumentException> { DayTimeSlot(LocalTime(23, 0), 2.hours) }
     }
 }

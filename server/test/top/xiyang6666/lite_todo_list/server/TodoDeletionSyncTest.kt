@@ -23,14 +23,14 @@ import kotlin.uuid.Uuid
 class TodoDeletionSyncTest {
     private val server = SyncServer(MemoryStateStore(ServerState()))
     private val transport = SyncTransport { server.exchange("account", it) }
-    private val todo = Todo("Draft", "", Instant.parse("2026-12-31T08:00:00Z"), TodoStatus.PENDING)
+    private val todo = Todo("Draft", "", Instant.parse("2026-12-31T08:00:00Z"), TodoStatus.INCOMPLETE)
 
     @Test
     fun createThenDeleteUploadsNothingAndCanBeRestoredAfterRestart() {
         val disk = LocalClient()
         val client = disk.open()
         val id = client.saveTodo(todo)
-        client.setTodoStatus(id, TodoStatus.RESOLVED)
+        client.setTodoStatus(id, TodoStatus.COMPLETED)
         client.delete(id)
         client.delete(id)
         client.synchronize { request ->
@@ -43,7 +43,7 @@ class TodoDeletionSyncTest {
         assertTrue(restarted.todoList.isEmpty())
         val deleted = restarted.deletedTodos.single()
         assertEquals(id, deleted.id)
-        assertEquals(TodoStatus.RESOLVED, deleted.todo.status)
+        assertEquals(TodoStatus.COMPLETED, deleted.todo.status)
         restarted.restoreTodo(id)
         restarted.restoreTodo(id)
         restarted.synchronize(transport)
@@ -51,7 +51,7 @@ class TodoDeletionSyncTest {
         val snapshot = transport.exchange(SyncRequest(null))
         assertEquals(1L, snapshot.cursor)
         assertEquals(id, snapshot.records.single().id)
-        assertEquals(RecordValue.Task(deleted.todo), snapshot.records.single().value)
+        assertEquals(RecordValue.Todo(deleted.todo), snapshot.records.single().value)
         assertTrue(disk.open().deletedTodos.isEmpty())
     }
 
@@ -75,7 +75,7 @@ class TodoDeletionSyncTest {
         client.synchronize(transport)
         val snapshot = transport.exchange(SyncRequest(null))
         assertEquals(2L, snapshot.cursor)
-        assertEquals(RecordValue.Task(edited), snapshot.records.single().value)
+        assertEquals(RecordValue.Todo(edited), snapshot.records.single().value)
         assertTrue(client.deletedTodos.isEmpty())
     }
 
@@ -132,9 +132,9 @@ class TodoDeletionSyncTest {
 
         assertEquals(2L, transport.exchange(SyncRequest(null)).cursor)
         assertEquals(todo, first.deletedTodos.single().todo)
-        assertEquals(RecordValue.Task(edited), first.conflicts.single().remote?.value)
+        assertEquals(RecordValue.Todo(edited), first.conflicts.single().remote?.value)
         first.restoreTodo(id)
-        assertEquals(RecordValue.Task(todo), first.conflicts.single().local)
+        assertEquals(RecordValue.Todo(todo), first.conflicts.single().local)
         first.acceptRemote(id)
         assertEquals(edited, first.todoList.single().item)
     }
@@ -156,7 +156,7 @@ class TodoDeletionSyncTest {
         other.synchronize(transport)
 
         first.synchronize(transport)
-        assertEquals(RecordValue.Task(todo), first.conflicts.single().local)
+        assertEquals(RecordValue.Todo(todo), first.conflicts.single().local)
         first.acceptRemote(id)
         assertEquals(todo, first.deletedTodos.single().todo)
         first.restoreTodo(id)
@@ -185,8 +185,8 @@ class TodoDeletionSyncTest {
 
         first.synchronize(transport)
         val conflict = first.conflicts.single()
-        assertEquals(RecordValue.Task(todo.copy(title = "Local draft")), conflict.local)
-        assertEquals(RecordValue.Task(remote), conflict.remote?.value)
+        assertEquals(RecordValue.Todo(todo.copy(title = "Local draft")), conflict.local)
+        assertEquals(RecordValue.Todo(remote), conflict.remote?.value)
         assertEquals(3L, transport.exchange(SyncRequest(null)).cursor)
     }
 
@@ -196,8 +196,8 @@ class TodoDeletionSyncTest {
         fun send(base: Long?, value: RecordValue?) =
             transport.exchange(SyncRequest(0, SyncOperation(Uuid.random(), id, base, value)))
 
-        assertEquals(1L, send(null, RecordValue.Task(todo)).cursor)
-        val repeated = send(1, RecordValue.Task(todo))
+        assertEquals(1L, send(null, RecordValue.Todo(todo)).cursor)
+        val repeated = send(1, RecordValue.Todo(todo))
         assertEquals(OperationResult.Applied(1), repeated.result)
         assertEquals(1L, repeated.cursor)
         assertEquals(2L, send(1, null).cursor)

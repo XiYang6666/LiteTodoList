@@ -8,7 +8,7 @@ import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
-import top.xiyang6666.lite_todo_list.core.model.EventRecord
+import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
@@ -30,7 +30,7 @@ class ScheduleQueueSyncTest {
     private val server = SyncServer(MemoryStateStore(ServerState()))
     private val transport = SyncTransport { server.exchange("account", it) }
     private val dates = LocalDate(2026, 12, 1)..LocalDate(2026, 12, 31)
-    private val event = Event("Training", "", listOf(EventRecord(dates, EventDaySchedule.AllDay, Recurrence.Daily)))
+    private val event = Event("Training", "", listOf(EventRule(dates, EventDaySchedule.AllDay, Recurrence.Daily)))
     private val publication = TodoPublicationRule(dates, Recurrence.Daily, setOf(LocalTime(9, 0)))
     private val template = TodoTemplate("Report", "", listOf(publication), "UTC", DeadlineRule.Elapsed(8.hours))
 
@@ -46,7 +46,7 @@ class ScheduleQueueSyncTest {
         client.saveEvent(event.copy(title = "First edit"), id)
         val latest = event.copy(title = "Final event")
         client.saveEvent(latest, id)
-        assertEquals(RecordValue.Activity(latest), uploadsFrom(client).single().value)
+        assertEquals(RecordValue.Event(latest), uploadsFrom(client).single().value)
 
         client.saveEvent(event, id)
         client.saveEvent(latest, id)
@@ -76,7 +76,7 @@ class ScheduleQueueSyncTest {
         assertEquals(2, uploads.size)
         assertEquals(submitted, uploads.first())
         assertEquals(1L, uploads.last().baseVersion)
-        assertEquals(RecordValue.Activity(latest), uploads.last().value)
+        assertEquals(RecordValue.Event(latest), uploads.last().value)
     }
 
     @Test
@@ -93,7 +93,7 @@ class ScheduleQueueSyncTest {
         client.stopTodoTemplate(id)
 
         val upload = uploadsFrom(client).single()
-        val history = (upload.value as RecordValue.Template).history
+        val history = (upload.value as RecordValue.TodoTemplateHistory).history
         assertEquals(listOf(template, later, template, null), history.revisions.map { it.template })
         val other = LiteTodoListCore(clock = clock)
         other.synchronize(transport)
@@ -120,7 +120,7 @@ class ScheduleQueueSyncTest {
 
         val upload = uploadsFrom(client).single()
         assertEquals(1L, upload.baseVersion)
-        val history = (upload.value as RecordValue.Template).history
+        val history = (upload.value as RecordValue.TodoTemplateHistory).history
         assertEquals(listOf(template, later, template), history.revisions.map { it.template })
         assertEquals(2L, transport.exchange(SyncRequest(null)).cursor)
     }
@@ -144,15 +144,15 @@ class ScheduleQueueSyncTest {
         first.synchronize(transport)
 
         val conflict = first.conflicts.single()
-        val remote = (conflict.remote?.value as RecordValue.Template).history
-        val local = (conflict.local as RecordValue.Template).history
+        val remote = (conflict.remote?.value as RecordValue.TodoTemplateHistory).history
+        val local = (conflict.local as RecordValue.TodoTemplateHistory).history
         assertEquals(listOf("Report", "First local revision", "Second local revision"),
             local.revisions.map { it.template?.title })
 
         clock.moveTo(5)
         first.keepLocal(id)
         val upload = uploadsFrom(first).single()
-        val history = (upload.value as RecordValue.Template).history
+        val history = (upload.value as RecordValue.TodoTemplateHistory).history
         assertEquals(remote.revisions, history.revisions.take(2))
         assertEquals(listOf("First local revision", "Second local revision"),
             history.revisions.drop(2).map { it.template?.title })

@@ -26,12 +26,12 @@ class TodoPublicationTest {
     private val clock = TestClock("2026-12-07T00:00:00Z")
 
     @Test
-    fun singleTodoPublishesAtTheBoundaryAndLegacyRecordsStillLoad() {
+    fun singleTodoPublishesAtTheBoundaryAndRecordsWithoutPublishAtStillLoad() {
         val oldTodo = Json.decodeFromString<Todo>(
-            """{"title":"Legacy","description":"","deadline":"2026-12-07T12:00:00Z","status":"PENDING"}""",
+            """{"title":"Legacy","description":"","deadline":"2026-12-07T12:00:00Z","status":"INCOMPLETE"}""",
         )
         assertNull(oldTodo.publishAt)
-        val legacyRecord = VersionedRecord(Uuid.random(), 1, clock.now(), RecordValue.Task(oldTodo))
+        val legacyRecord = VersionedRecord(Uuid.random(), 1, clock.now(), RecordValue.Todo(oldTodo))
         val records = Json.encodeToString(mapOf(legacyRecord.id to legacyRecord))
         val oldState = Json.decodeFromString<ClientState>("""{"records":$records}""")
         val core = LiteTodoListCore(MemoryStateStore(oldState), clock)
@@ -39,16 +39,16 @@ class TodoPublicationTest {
         val publishAt = clock.now() + 1.hours
         val scheduled = oldTodo.copy(title = "Scheduled", publishAt = publishAt)
         val id = core.saveTodo(scheduled)
-        assertEquals(listOf(oldTodo), core.publishedTodos().map { it.item })
-        assertEquals(id, core.scheduledTodos().single().meta.id)
-        assertFailsWith<IllegalArgumentException> { core.setTodoStatus(id, TodoStatus.RESOLVED) }
+        assertEquals(listOf(oldTodo), core.publishedManualTodos().map { it.item })
+        assertEquals(id, core.scheduledManualTodos().single().meta.id)
+        assertFailsWith<IllegalArgumentException> { core.setTodoStatus(id, TodoStatus.COMPLETED) }
         assertFailsWith<IllegalArgumentException> { scheduled.copy(publishAt = scheduled.deadline) }
 
         clock.instant = publishAt
-        assertEquals(setOf(oldTodo, scheduled), core.publishedTodos().map { it.item }.toSet())
-        assertTrue(core.scheduledTodos().isEmpty())
+        assertEquals(setOf(oldTodo, scheduled), core.publishedManualTodos().map { it.item }.toSet())
+        assertTrue(core.scheduledManualTodos().isEmpty())
         assertTrue(scheduled.isOverdueAt(scheduled.deadline))
-        assertTrue(!scheduled.copy(status = TodoStatus.RESOLVED).isOverdueAt(scheduled.deadline))
+        assertTrue(!scheduled.copy(status = TodoStatus.COMPLETED).isOverdueAt(scheduled.deadline))
     }
 
     @Test

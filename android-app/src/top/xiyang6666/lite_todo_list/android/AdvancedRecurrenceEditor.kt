@@ -27,35 +27,35 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Month
-import top.xiyang6666.lite_todo_list.core.model.CalendarSelector
+import top.xiyang6666.lite_todo_list.core.model.DateSelector
 import top.xiyang6666.lite_todo_list.core.model.Frequency
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
-import top.xiyang6666.lite_todo_list.core.model.RecurrenceRule
+import top.xiyang6666.lite_todo_list.core.model.RecurrenceConditionGroup
 
 @Composable
 internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrence) -> Unit) {
-    val groups = recurrence.conditions
+    val groups = recurrence.conditionGroups
     var editingGroup by rememberSaveable { mutableStateOf<Int?>(null) }
-    var editingRule by rememberSaveable { mutableStateOf<Int?>(null) }
+    var editingCondition by rememberSaveable { mutableStateOf<Int?>(null) }
 
-    fun edit(group: Int, rule: Int? = null) {
-        editingRule = rule
+    fun edit(group: Int, condition: Int? = null) {
+        editingCondition = condition
         editingGroup = group
     }
 
     val groupIndex = editingGroup
     if (groupIndex != null) {
-        val ruleIndex = editingRule
-        val existing = ruleIndex?.let { groups[groupIndex].rules[it] }
-        RecurrenceConditionEditor(existing, { editingGroup = null }) { rule ->
+        val conditionIndex = editingCondition
+        val existing = conditionIndex?.let { groups[groupIndex].conditions[it] }
+        RecurrenceConditionEditor(existing, { editingGroup = null }) { condition ->
             val updated = groups.toMutableList()
             if (groupIndex == groups.size) {
-                updated.add(RecurrenceCondition(listOf(rule)))
+                updated.add(RecurrenceConditionGroup(listOf(condition)))
             } else {
-                val rules = groups[groupIndex].rules.toMutableList()
-                if (ruleIndex == null) rules.add(rule) else rules[ruleIndex] = rule
-                updated[groupIndex] = RecurrenceCondition(rules)
+                val conditions = groups[groupIndex].conditions.toMutableList()
+                if (conditionIndex == null) conditions.add(condition) else conditions[conditionIndex] = condition
+                updated[groupIndex] = RecurrenceConditionGroup(conditions)
             }
             update(Recurrence(updated))
             editingGroup = null
@@ -68,14 +68,14 @@ internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrenc
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text("条件组 ${groupIndex + 1}", style = MaterialTheme.typography.titleSmall)
-                    group.rules.forEachIndexed { ruleIndex, rule ->
+                    group.conditions.forEachIndexed { conditionIndex, condition ->
                         HorizontalDivider(Modifier.padding(top = 4.dp))
-                        ConditionSummary(rule)
+                        ConditionSummary(condition)
                         Row {
-                            TextButton(onClick = { edit(groupIndex, ruleIndex) }) { Text("编辑条件") }
-                            if (group.rules.size > 1) TextButton(onClick = {
+                            TextButton(onClick = { edit(groupIndex, conditionIndex) }) { Text("编辑条件") }
+                            if (group.conditions.size > 1) TextButton(onClick = {
                                 val updated = groups.toMutableList()
-                                updated[groupIndex] = RecurrenceCondition(group.rules.filterIndexed { i, _ -> i != ruleIndex })
+                                updated[groupIndex] = RecurrenceConditionGroup(group.conditions.filterIndexed { i, _ -> i != conditionIndex })
                                 update(Recurrence(updated))
                             }) { Text("移除条件") }
                         }
@@ -84,7 +84,7 @@ internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrenc
                         TextButton(onClick = { edit(groupIndex) }) { Text("添加条件") }
                         if (groups.size > 1) TextButton(onClick = {
                             update(Recurrence(groups.filterIndexed { i, _ -> i != groupIndex }))
-                        }) { Text("删除组") }
+                        }) { Text("删除条件组") }
                     }
                 }
             }
@@ -113,29 +113,29 @@ internal data class SelectorFields(
     val frequency: Frequency = Frequency.WEEK,
     val weekdays: Set<DayOfWeek> = emptySet(),
 ) {
-    fun toSelector(): CalendarSelector = when (kind) {
-        SelectorKind.ALWAYS -> CalendarSelector.Always
+    fun toSelector(): DateSelector = when (kind) {
+        SelectorKind.ALWAYS -> DateSelector.Always
         SelectorKind.EVERY -> {
             val count = values.trim().toIntOrNull()
             require(count != null && count > 0) { "请输入大于 0 的间隔" }
-            CalendarSelector.Every(count, frequency)
+            DateSelector.Every(count, frequency)
         }
         SelectorKind.WEEKDAY -> {
-            require(weekdays.isNotEmpty()) { "请至少选择一个星期" }
-            CalendarSelector.DaysOfWeek(weekdays)
+            require(weekdays.isNotEmpty()) { "请至少选择一周中的一天" }
+            DateSelector.DaysOfWeek(weekdays)
         }
-        SelectorKind.MONTH_DAY -> CalendarSelector.DaysOfMonth(numbers(1..31))
-        SelectorKind.YEAR_DAY -> CalendarSelector.DaysOfYear(numbers(1..366))
-        SelectorKind.MONTH_AND_DAY -> CalendarSelector.MonthDaysOfYear(tokens().map { value ->
+        SelectorKind.MONTH_DAY -> DateSelector.DaysOfMonth(numbers(1..31))
+        SelectorKind.YEAR_DAY -> DateSelector.DaysOfYear(numbers(1..366))
+        SelectorKind.MONTH_AND_DAY -> DateSelector.MonthDaysOfYear(tokens().map { value ->
             val match = monthDay.matchEntire(value) ?: throw IllegalArgumentException("请输入有效的月日，例如 03-20")
             val (month, day) = match.destructured
             val date = runCatching { kotlinx.datetime.LocalDate(2000, month.toInt(), day.toInt()) }.getOrNull()
             requireNotNull(date) { "日期 $value 不存在" }
             date.month to date.day
         }.toSet())
-        SelectorKind.MONTH_WEEKDAY_ORDINAL -> CalendarSelector.WeekdayOccurrencesInMonth(numbers(1..5))
-        SelectorKind.YEAR_WEEKDAY_ORDINAL -> CalendarSelector.WeekdayOccurrencesInYear(numbers(1..53))
-        SelectorKind.MONTH -> CalendarSelector.MonthsOfYear(numbers(1..12).map { Month.values()[it - 1] }.toSet())
+        SelectorKind.MONTH_WEEKDAY_ORDINAL -> DateSelector.WeekdayOccurrencesInMonth(numbers(1..5))
+        SelectorKind.YEAR_WEEKDAY_ORDINAL -> DateSelector.WeekdayOccurrencesInYear(numbers(1..53))
+        SelectorKind.MONTH -> DateSelector.MonthsOfYear(numbers(1..12).map { Month.values()[it - 1] }.toSet())
     }
 
     private fun tokens(): List<String> = values.split(',', '，', '、').map { it.trim() }
@@ -149,31 +149,31 @@ internal data class SelectorFields(
     companion object {
         private val monthDay = Regex("""(\d{1,2})-(\d{1,2})""")
 
-        fun from(selector: CalendarSelector?): SelectorFields = when (selector) {
+        fun from(selector: DateSelector?): SelectorFields = when (selector) {
             null -> SelectorFields()
-            CalendarSelector.Always -> SelectorFields(SelectorKind.ALWAYS)
-            is CalendarSelector.Every -> SelectorFields(SelectorKind.EVERY, selector.interval.toString(), selector.frequency)
-            is CalendarSelector.DaysOfWeek -> SelectorFields(SelectorKind.WEEKDAY, weekdays = selector.days)
-            is CalendarSelector.DaysOfMonth -> SelectorFields(SelectorKind.MONTH_DAY, selector.days.sorted().joinToString())
-            is CalendarSelector.DaysOfYear -> SelectorFields(SelectorKind.YEAR_DAY, selector.days.sorted().joinToString())
-            is CalendarSelector.MonthDaysOfYear -> SelectorFields(SelectorKind.MONTH_AND_DAY,
+            DateSelector.Always -> SelectorFields(SelectorKind.ALWAYS)
+            is DateSelector.Every -> SelectorFields(SelectorKind.EVERY, selector.interval.toString(), selector.frequency)
+            is DateSelector.DaysOfWeek -> SelectorFields(SelectorKind.WEEKDAY, weekdays = selector.days)
+            is DateSelector.DaysOfMonth -> SelectorFields(SelectorKind.MONTH_DAY, selector.days.sorted().joinToString())
+            is DateSelector.DaysOfYear -> SelectorFields(SelectorKind.YEAR_DAY, selector.days.sorted().joinToString())
+            is DateSelector.MonthDaysOfYear -> SelectorFields(SelectorKind.MONTH_AND_DAY,
                 selector.dates.sortedWith(compareBy({ it.first.ordinal }, { it.second })).joinToString { (month, day) ->
                     "${(month.ordinal + 1).toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
                 })
-            is CalendarSelector.WeekdayOccurrencesInMonth ->
+            is DateSelector.WeekdayOccurrencesInMonth ->
                 SelectorFields(SelectorKind.MONTH_WEEKDAY_ORDINAL, selector.weeks.sorted().joinToString())
-            is CalendarSelector.WeekdayOccurrencesInYear ->
+            is DateSelector.WeekdayOccurrencesInYear ->
                 SelectorFields(SelectorKind.YEAR_WEEKDAY_ORDINAL, selector.weeks.sorted().joinToString())
-            is CalendarSelector.MonthsOfYear -> SelectorFields(SelectorKind.MONTH,
+            is DateSelector.MonthsOfYear -> SelectorFields(SelectorKind.MONTH,
                 selector.months.sorted().joinToString { (it.ordinal + 1).toString() })
         }
     }
 }
 
 @Composable
-private fun RecurrenceConditionEditor(existing: RecurrenceRule?, close: () -> Unit, apply: (RecurrenceRule) -> Unit) {
+private fun RecurrenceConditionEditor(existing: RecurrenceCondition?, close: () -> Unit, apply: (RecurrenceCondition) -> Unit) {
     val initial = remember(existing) { SelectorFields.from(existing?.selector) }
-    var include by rememberSaveable { mutableStateOf(existing !is RecurrenceRule.Exclude) }
+    var include by rememberSaveable { mutableStateOf(existing !is RecurrenceCondition.Exclude) }
     var kind by rememberSaveable { mutableStateOf(initial.kind) }
     var values by rememberSaveable { mutableStateOf(initial.values) }
     var frequency by rememberSaveable { mutableStateOf(initial.frequency) }
@@ -225,7 +225,7 @@ private fun RecurrenceConditionEditor(existing: RecurrenceRule?, close: () -> Un
             TextButton(onClick = {
                 try {
                     val selector = SelectorFields(kind, values, frequency, weekdays.decodeWeekdays()).toSelector()
-                    apply(if (include) RecurrenceRule.Include(selector) else RecurrenceRule.Exclude(selector))
+                    apply(if (include) RecurrenceCondition.Include(selector) else RecurrenceCondition.Exclude(selector))
                 } catch (invalid: IllegalArgumentException) {
                     error = invalid.message ?: "请检查条件"
                 }
@@ -265,23 +265,23 @@ private fun Frequency.label(): String = when (this) {
 }
 
 @Composable
-private fun ConditionSummary(rule: RecurrenceRule) {
-    val selector = rule.selector
+private fun ConditionSummary(condition: RecurrenceCondition) {
+    val selector = condition.selector
     val fields = SelectorFields.from(selector)
     val subtitle = when (selector) {
-        CalendarSelector.Always -> fields.kind.subtitle
-        is CalendarSelector.Every -> "每隔 ${selector.interval} ${selector.frequency.label()}，从规则起始日期算起"
-        is CalendarSelector.DaysOfWeek -> selector.days.sorted().joinToString("、") { it.label() }
-        is CalendarSelector.DaysOfMonth -> selector.days.sorted().joinToString("、") { "$it 日" }
-        is CalendarSelector.DaysOfYear -> selector.days.sorted().joinToString("、") { "第 $it 天" }
-        is CalendarSelector.MonthDaysOfYear -> selector.dates.sortedWith(compareBy({ it.first.ordinal }, { it.second }))
+        DateSelector.Always -> fields.kind.subtitle
+        is DateSelector.Every -> "每隔 ${selector.interval} ${selector.frequency.label()}，从规则起始日期算起"
+        is DateSelector.DaysOfWeek -> selector.days.sorted().joinToString("、") { it.label() }
+        is DateSelector.DaysOfMonth -> selector.days.sorted().joinToString("、") { "$it 日" }
+        is DateSelector.DaysOfYear -> selector.days.sorted().joinToString("、") { "第 $it 天" }
+        is DateSelector.MonthDaysOfYear -> selector.dates.sortedWith(compareBy({ it.first.ordinal }, { it.second }))
             .joinToString("、") { (month, day) -> "${month.ordinal + 1} 月 $day 日" }
-        is CalendarSelector.WeekdayOccurrencesInMonth, is CalendarSelector.WeekdayOccurrencesInYear ->
+        is DateSelector.WeekdayOccurrencesInMonth, is DateSelector.WeekdayOccurrencesInYear ->
             "序号 ${fields.values}，搭配同组的星期条件"
-        is CalendarSelector.MonthsOfYear -> selector.months.sorted().joinToString("、") { "${it.ordinal + 1} 月" }
+        is DateSelector.MonthsOfYear -> selector.months.sorted().joinToString("、") { "${it.ordinal + 1} 月" }
     }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("${if (rule is RecurrenceRule.Include) "包含" else "排除"} ${fields.kind.label}",
+        Text("${if (condition is RecurrenceCondition.Include) "包含" else "排除"} ${fields.kind.label}",
             style = MaterialTheme.typography.titleSmall)
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

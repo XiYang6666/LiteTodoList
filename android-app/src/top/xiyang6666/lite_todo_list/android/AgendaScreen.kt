@@ -52,11 +52,16 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 private enum class Page(val title: String, val icon: String) {
-    HOME("主页", "⌂"), TODOS("待办", "✓"), TEMPLATES("模板", "▤"), EVENTS("事件", "◷"), CALENDAR("日历", "▦")
+    HOME("首页", "⌂"), TODOS("待办", "✓"), TEMPLATES("模板", "▤"), EVENTS("事件", "◷"), CALENDAR("日历", "▦")
 }
 
-private enum class TodoFilter(val label: String) {
-    ALL("全部"), OPEN("未完成"), DONE("已完成"), TRASH("回收站")
+private enum class TodoFilter(val label: String, val status: TodoStatus? = null) {
+    ALL("全部"),
+    INCOMPLETE(TodoStatus.INCOMPLETE),
+    COMPLETED(TodoStatus.COMPLETED),
+    TRASH("回收站");
+
+    constructor(status: TodoStatus) : this(status.label(), status)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,9 +93,9 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
                 title = { Text(page.title) },
                 actions = {
                     TextButton(enabled = !state.syncing, onClick = {
-                        if (state.connection == null) open("connection") else actions.synchronize()
+                        if (state.connection == null) open("syncSettings") else actions.synchronize()
                     }) { Text(if (state.syncing) "同步中" else "同步") }
-                    TextButton(onClick = { open("connection") }) { Text("设置") }
+                    TextButton(onClick = { open("syncSettings") }) { Text("同步设置") }
                 },
             )
         },
@@ -110,7 +115,7 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
                     Page.HOME -> Box {
                         ExtendedFloatingActionButton(onClick = { createMenu = true }) { Text("新建") }
                         DropdownMenu(expanded = createMenu, onDismissRequest = { createMenu = false }) {
-                            for ((label, target) in listOf("新建待办" to "todo", "新建模板" to "template", "新建事件" to "event")) {
+                            for ((label, target) in listOf("新建待办" to "todo", "新建待办模板" to "template", "新建事件" to "event")) {
                                 DropdownMenuItem(text = { Text(label) }, onClick = {
                                     createMenu = false
                                     open(target)
@@ -119,7 +124,7 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
                         }
                     }
                     Page.TODOS -> ExtendedFloatingActionButton(onClick = { open("todo") }) { Text("新建待办") }
-                    Page.TEMPLATES -> ExtendedFloatingActionButton(onClick = { open("template") }) { Text("新建模板") }
+                    Page.TEMPLATES -> ExtendedFloatingActionButton(onClick = { open("template") }) { Text("新建待办模板") }
                     Page.EVENTS -> ExtendedFloatingActionButton(onClick = { open("event") }) { Text("新建事件") }
                     Page.CALENDAR -> Unit
                 }
@@ -152,7 +157,7 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
                     }
                 }
                 when (page) {
-                    Page.HOME -> homePage(agenda, state.homeFilters, actions::toggleTodo, ::open)
+                    Page.HOME -> homePage(agenda, state.homeFilters, actions::setTodoStatus, ::open)
                     Page.TODOS -> todosPage(agenda, todoFilter, { todoFilter = it }, actions, ::open)
                     Page.TEMPLATES -> templatesPage(agenda, actions, ::open)
                     Page.EVENTS -> eventsPage(agenda, ::open)
@@ -174,7 +179,7 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
         }
         "deleteEvent" -> {
             val entry = agenda?.eventDefinitions?.firstOrNull { it.meta.id.toString() == editingId }
-            if (entry != null) ConfirmDialog("删除事件", "删除「${entry.item.title}」及其所有日历安排？", "删除", close) {
+            if (entry != null) ConfirmDialog("删除事件", "删除「${entry.item.title}」及其所有事件实例？", "删除", close) {
                 actions.deleteEvent(entry.meta.id)
                 close()
             }
@@ -182,7 +187,7 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
         "todo" -> if (agenda != null) {
             val todo = agenda.todos.firstOrNull { it.id == editingId }
             TodoEditor(agenda.today, agenda.zone, todo, close) { title, description, deadline, publishAt ->
-                actions.saveTask(editingId?.let(Uuid::parse), title, description, deadline, publishAt)
+                actions.saveTodo(editingId?.let(Uuid::parse), title, description, deadline, publishAt)
                 close()
             }
         }
@@ -200,7 +205,7 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
                 close()
             }
         }
-        "stopTemplate" -> ConfirmDialog("停用模板", "停用后不再发布新的待办，已发布的待办会保留。", "停用", close) {
+        "stopTemplate" -> ConfirmDialog("停用待办模板", "停用后不再发布新的待办，已发布的待办会保留。", "停用", close) {
             editingId?.let { actions.stopTemplate(Uuid.parse(it)) }
             close()
         }
@@ -212,7 +217,7 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
                 close()
             }
         }
-        "connection" -> ConnectionDialog(state.connection, close) {
+        "syncSettings" -> SyncSettingsDialog(state.connection, close) {
             actions.connect(it)
             close()
         }
@@ -234,18 +239,18 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
 private fun LazyListScope.homePage(
     agenda: Agenda,
     filters: HomeFilters,
-    toggle: (CalendarTodo, Boolean) -> Unit,
+    onStatusChange: (CalendarTodo, TodoStatus) -> Unit,
     open: (String, String?) -> Unit,
 ) {
     item {
         Text(agenda.today.shortLabel(), style = MaterialTheme.typography.headlineMedium)
-        SectionHeader("活动", filters.events.label()) { open("eventRange", null) }
+        SectionHeader("事件", filters.events.label()) { open("eventRange", null) }
     }
-    if (agenda.events.isEmpty()) item { EmptyLine("这个范围内没有活动") }
+    if (agenda.events.isEmpty()) item { EmptyLine("这个范围内没有事件") }
     items(agenda.events) { EventRow(it, agenda, withDate = true) }
     item { SectionHeader("未完成待办", filters.todos.label()) { open("todoRange", null) } }
     if (agenda.homeTodos.isEmpty()) item { EmptyLine("这个范围内没有未完成待办") }
-    items(agenda.homeTodos, key = { it.id }) { TodoRow(it, agenda, toggle) }
+    items(agenda.homeTodos, key = { it.id }) { TodoRow(it, agenda, onStatusChange) }
 }
 
 private fun LazyListScope.todosPage(
@@ -267,27 +272,21 @@ private fun LazyListScope.todosPage(
         items(agenda.deletedTodos, key = { it.id.toString() }) { entry ->
             ListItem(headlineContent = { Text(entry.todo.title) },
                 supportingContent = { Text("删除于 ${entry.deletedAt.label(agenda)}") },
-                trailingContent = { TextButton(onClick = { actions.recoverTodo(entry.id) }) { Text("恢复") } })
+                trailingContent = { TextButton(onClick = { actions.restoreTodo(entry.id) }) { Text("还原") } })
         }
     } else {
-        val visible = agenda.todos.filter {
-            when (filter) {
-                TodoFilter.OPEN -> it.status == TodoStatus.PENDING
-                TodoFilter.DONE -> it.status == TodoStatus.RESOLVED
-                else -> true
-            }
-        }
+        val visible = filter.status?.let { status -> agenda.todos.filter { it.status == status } } ?: agenda.todos
         if (visible.isEmpty()) item { EmptyLine("没有待办") }
         items(visible, key = { it.id }) { todo ->
-            TodoRow(todo, agenda, actions::toggleTodo) {
+            TodoRow(todo, agenda, actions::setTodoStatus) {
                 if ('/' !in todo.id) {
                     TextButton(onClick = { open("todo", todo.id) }) { Text("编辑") }
                     TextButton(onClick = { open("deleteTodo", todo.id) }) { Text("删除") }
-                } else if (todo.status == TodoStatus.PENDING) {
-                    TextButton(onClick = { actions.setTodoSkipped(todo, true) }) { Text("跳过") }
+                } else if (todo.status == TodoStatus.INCOMPLETE) {
+                    TextButton(onClick = { actions.setTodoStatus(todo, TodoStatus.SKIPPED) }) { Text("跳过本次") }
                 }
                 if (todo.status == TodoStatus.SKIPPED && todo.isPublishedAt(agenda.now)) {
-                    TextButton(onClick = { actions.setTodoSkipped(todo, false) }) { Text("重新打开") }
+                    TextButton(onClick = { actions.setTodoStatus(todo, TodoStatus.INCOMPLETE) }) { Text("取消跳过") }
                 }
             }
         }
@@ -295,7 +294,7 @@ private fun LazyListScope.todosPage(
 }
 
 private fun LazyListScope.templatesPage(agenda: Agenda, actions: AgendaViewModel, open: (String, String?) -> Unit) {
-    if (agenda.templates.isEmpty()) item { EmptyLine("还没有重复待办模板") }
+    if (agenda.templates.isEmpty()) item { EmptyLine("还没有待办模板") }
     items(agenda.templates, key = { it.meta.id.toString() }) { entry ->
         val id = entry.meta.id
         val template = entry.item.lastTemplate
@@ -315,7 +314,7 @@ private fun LazyListScope.templatesPage(agenda: Agenda, actions: AgendaViewModel
                 if (active) {
                     TextButton(onClick = { open("template", id.toString()) }) { Text("编辑") }
                     TextButton(onClick = { open("stopTemplate", id.toString()) }) { Text("停用") }
-                } else TextButton(onClick = { actions.resumeTemplate(id) }) { Text("恢复") }
+                } else TextButton(onClick = { actions.resumeTemplate(id) }) { Text("重新启用") }
             } },
         )
     }
@@ -356,28 +355,28 @@ internal fun EventRow(event: CalendarEvent, agenda: Agenda, withDate: Boolean = 
 private fun TodoRow(
     todo: CalendarTodo,
     agenda: Agenda,
-    toggle: (CalendarTodo, Boolean) -> Unit,
+    onStatusChange: (CalendarTodo, TodoStatus) -> Unit,
     controls: (@Composable () -> Unit)? = null,
 ) {
-    val finished = todo.status == TodoStatus.RESOLVED
+    val completed = todo.status == TodoStatus.COMPLETED
     val published = todo.isPublishedAt(agenda.now)
-    val overdue = todo.status == TodoStatus.PENDING && published && todo.deadline < agenda.now
+    val overdue = todo.status == TodoStatus.INCOMPLETE && published && todo.deadline < agenda.now
     val deadline = todo.deadline.label(agenda)
     val status = when {
         !published -> "未发布"
-        todo.status == TodoStatus.SKIPPED -> "已跳过"
+        todo.status == TodoStatus.SKIPPED -> todo.status.label()
         overdue -> "逾期"
         else -> null
     }
     ListItem(
-        headlineContent = { Text(todo.title, textDecoration = if (finished) TextDecoration.LineThrough else null) },
+        headlineContent = { Text(todo.title, textDecoration = if (completed) TextDecoration.LineThrough else null) },
         supportingContent = { Column {
             Text(listOfNotNull(status, "截止 $deadline").joinToString(" · "),
                 color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             if (todo.description.isNotBlank()) Text(todo.description)
         } },
-        leadingContent = { Checkbox(checked = finished, enabled = published && todo.status != TodoStatus.SKIPPED,
-            onCheckedChange = { toggle(todo, it) }) },
+        leadingContent = { Checkbox(checked = completed, enabled = published && todo.status != TodoStatus.SKIPPED,
+            onCheckedChange = { onStatusChange(todo, if (it) TodoStatus.COMPLETED else TodoStatus.INCOMPLETE) }) },
         trailingContent = controls?.let { { Column { it() } } },
     )
 }
@@ -390,17 +389,17 @@ private fun ConfirmDialog(title: String, message: String, label: String, onDismi
 }
 
 private fun RecordValue?.summary(): String = when (this) {
-    is RecordValue.Task -> "${todo.title} · ${todo.status.label()}"
-    is RecordValue.Activity -> event.title
-    is RecordValue.Template -> history.current?.title ?: "已停用模板"
-    is RecordValue.Occurrence -> "${occurrence.todo.title} · ${occurrence.todo.status.label()}"
+    is RecordValue.Todo -> "${todo.title} · ${todo.status.label()}"
+    is RecordValue.Event -> event.title
+    is RecordValue.TodoTemplateHistory -> history.current?.title ?: "已停用的待办模板"
+    is RecordValue.TodoOccurrence -> "${occurrence.todo.title} · ${occurrence.todo.status.label()}"
     is RecordValue.Settings -> defaultZoneId
     null -> "无记录"
 }
 
 private fun TodoStatus.label(): String = when (this) {
-    TodoStatus.PENDING -> "未完成"
-    TodoStatus.RESOLVED -> "已完成"
+    TodoStatus.INCOMPLETE -> "未完成"
+    TodoStatus.COMPLETED -> "已完成"
     TodoStatus.SKIPPED -> "已跳过"
 }
 

@@ -30,7 +30,7 @@ import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
-import top.xiyang6666.lite_todo_list.core.model.EventRecord
+import top.xiyang6666.lite_todo_list.core.model.EventRule
 import kotlin.time.Duration.Companion.nanoseconds
 
 internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) -> Unit) {
@@ -44,7 +44,7 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) ->
             supportingContent = {
                 Column {
                     if (event.description.isNotBlank()) Text(event.description)
-                    event.records.forEach { EventRuleSummary(it) }
+                    event.rules.forEach { EventRuleSummary(it) }
                 }
             },
             trailingContent = {
@@ -62,8 +62,8 @@ internal fun EventEditor(today: LocalDate, defaultZone: TimeZone, event: Event?,
     var title by rememberSaveable { mutableStateOf(event?.title.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(event?.description.orEmpty()) }
     var zone by rememberSaveable { mutableStateOf(event?.zoneId ?: defaultZone.id) }
-    var rulesJson by rememberSaveable { mutableStateOf(Json.encodeToString(event?.records.orEmpty())) }
-    val rules = remember(rulesJson) { Json.decodeFromString<List<EventRecord>>(rulesJson) }
+    var rulesJson by rememberSaveable { mutableStateOf(Json.encodeToString(event?.rules.orEmpty())) }
+    val rules = remember(rulesJson) { Json.decodeFromString<List<EventRule>>(rulesJson) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
@@ -118,20 +118,20 @@ internal fun EventEditor(today: LocalDate, defaultZone: TimeZone, event: Event?,
 }
 
 @Composable
-private fun EventRuleSummary(rule: EventRecord) {
+private fun EventRuleSummary(rule: EventRule) {
     Text("${rule.dateRange.start} 至 ${rule.dateRange.endInclusive}")
     Text(when (val day = rule.daySchedule) {
         EventDaySchedule.AllDay -> "全天"
-        is EventDaySchedule.TimeSlots -> day.ranges.joinToString("、") { "${it.start}–${it.endLabel()}" }
+        is EventDaySchedule.TimeSlots -> day.slots.joinToString("、") { "${it.start}–${it.endLabel()}" }
     })
 }
 
 @Composable
-private fun EventRuleEditor(today: LocalDate, rule: EventRecord?, close: () -> Unit, save: (EventRecord) -> Unit) {
+private fun EventRuleEditor(today: LocalDate, rule: EventRule?, close: () -> Unit, save: (EventRule) -> Unit) {
     val initial = rule?.daySchedule as? EventDaySchedule.TimeSlots
     var allDay by rememberSaveable { mutableStateOf(initial == null) }
     var slotsJson by rememberSaveable {
-        mutableStateOf(Json.encodeToString(initial?.ranges?.map { it.start.toString() to it.endLabel() }
+        mutableStateOf(Json.encodeToString(initial?.slots?.map { it.start.toString() to it.endLabel() }
             ?: listOf("09:00" to "10:00")))
     }
     val slots = remember(slotsJson) { Json.decodeFromString<List<Pair<String, String>>>(slotsJson) }
@@ -172,7 +172,7 @@ private fun EventRuleEditor(today: LocalDate, rule: EventRecord?, close: () -> U
                 }
             },
         )
-        save(EventRecord(dates, schedule, recurrence))
+        save(EventRule(dates, schedule, recurrence))
     }
 }
 

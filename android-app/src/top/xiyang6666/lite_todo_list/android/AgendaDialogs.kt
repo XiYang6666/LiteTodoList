@@ -133,7 +133,7 @@ internal fun TodoEditor(
 }
 
 @Composable
-internal fun ConnectionDialog(connection: Connection?, onDismiss: () -> Unit, onSave: (Connection) -> Unit) {
+internal fun SyncSettingsDialog(connection: Connection?, onDismiss: () -> Unit, onSave: (Connection) -> Unit) {
     var address by rememberSaveable { mutableStateOf(connection?.endpoint?.toString().orEmpty()) }
     var token by remember { mutableStateOf(connection?.token.orEmpty()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }

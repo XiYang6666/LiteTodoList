@@ -2,27 +2,27 @@ package top.xiyang6666.lite_todo_list.core.sync
 
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
-import top.xiyang6666.lite_todo_list.core.model.Event
-import top.xiyang6666.lite_todo_list.core.model.Todo
-import top.xiyang6666.lite_todo_list.core.model.TodoOccurrence
+import top.xiyang6666.lite_todo_list.core.model.Event as EventModel
+import top.xiyang6666.lite_todo_list.core.model.Todo as TodoModel
+import top.xiyang6666.lite_todo_list.core.model.TodoOccurrence as TodoOccurrenceModel
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
-import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory as TodoTemplateHistoryModel
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 @Serializable
 sealed interface RecordValue {
     @Serializable
-    data class Task(val todo: Todo) : RecordValue
+    data class Todo(val todo: TodoModel) : RecordValue
 
     @Serializable
-    data class Activity(val event: Event) : RecordValue
+    data class Event(val event: EventModel) : RecordValue
 
     @Serializable
-    data class Template(val history: TodoTemplateHistory) : RecordValue
+    data class TodoTemplateHistory(val history: TodoTemplateHistoryModel) : RecordValue
 
     @Serializable
-    data class Occurrence(val occurrence: TodoOccurrence) : RecordValue
+    data class TodoOccurrence(val occurrence: TodoOccurrenceModel) : RecordValue
 
     @Serializable
     data class Settings(val defaultZoneId: String) : RecordValue {
@@ -51,7 +51,7 @@ data class SyncOperation(
     init {
         require(baseVersion == null || baseVersion > 0)
         require(if (recordId == SETTINGS_ID) value is RecordValue.Settings else value !is RecordValue.Settings)
-        require(value !is RecordValue.Occurrence || value.occurrence.id.templateId == recordId)
+        require(value !is RecordValue.TodoOccurrence || value.occurrence.id.templateId == recordId)
     }
 
     val key: String get() = recordKey(recordId, value)
@@ -85,4 +85,4 @@ internal val SETTINGS_ID: Uuid = Uuid.NIL
 internal fun TodoOccurrenceId.recordKey(): String = "$templateId/$publishAt"
 
 private fun recordKey(id: Uuid, value: RecordValue?): String =
-    (value as? RecordValue.Occurrence)?.occurrence?.id?.recordKey() ?: id.toString()
+    (value as? RecordValue.TodoOccurrence)?.occurrence?.id?.recordKey() ?: id.toString()

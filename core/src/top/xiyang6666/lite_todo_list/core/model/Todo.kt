@@ -17,7 +17,7 @@ data class Todo(
 
     fun isPublishedAt(now: Instant): Boolean = publishAt == null || publishAt <= now
 
-    fun isOverdueAt(now: Instant): Boolean = status == TodoStatus.PENDING && now >= deadline
+    fun isOverdueAt(now: Instant): Boolean = status == TodoStatus.INCOMPLETE && now >= deadline
 }
 
-enum class TodoStatus { PENDING, RESOLVED, SKIPPED }
+enum class TodoStatus { INCOMPLETE, COMPLETED, SKIPPED }

@@ -15,12 +15,12 @@ import kotlin.time.Duration.Companion.nanoseconds
 data class Event(
     val title: String,
     val description: String,
-    val records: List<EventRecord>,
+    val rules: List<EventRule>,
     val zoneId: String? = null,
 ) {
     init {
-        require(records.isNotEmpty()) { "An event needs at least one rule" }
-        require(zoneId != null || records.none { it.daySchedule is EventDaySchedule.TimeSlots }) {
+        require(rules.isNotEmpty()) { "An event needs at least one rule" }
+        require(zoneId != null || rules.none { it.daySchedule is EventDaySchedule.TimeSlots }) {
             "A timed event needs a time zone"
         }
         zoneId?.let { TimeZone.of(it) }
@@ -28,7 +28,7 @@ data class Event(
 }
 
 @Serializable
-data class EventRecord(
+data class EventRule(
     @Serializable(with = LocalDateRangeSerializer::class)
     val dateRange: LocalDateRange,
     val daySchedule: EventDaySchedule,
@@ -45,9 +45,9 @@ sealed interface EventDaySchedule {
     data object AllDay : EventDaySchedule
 
     @Serializable
-    data class TimeSlots(val ranges: List<DayTimeSlot>) : EventDaySchedule {
+    data class TimeSlots(val slots: List<DayTimeSlot>) : EventDaySchedule {
         init {
-            require(ranges.isNotEmpty()) { "A timed rule needs at least one slot" }
+            require(slots.isNotEmpty()) { "A timed rule needs at least one slot" }
         }
     }
 }

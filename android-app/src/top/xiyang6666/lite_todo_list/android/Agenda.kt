@@ -23,14 +23,14 @@ import kotlin.uuid.Uuid
 internal enum class CalendarMode(val label: String) { WEEK("周"), MONTH("月"), YEAR("年") }
 
 internal enum class RangeOption(val label: String) {
-    TODAY("今天"), WEEK("未来 7 天"), MONTH("未来 30 天"), ALL("不限时"), CUSTOM("自定义")
+    TODAY("今天"), NEXT_7_DAYS("未来 7 天"), NEXT_30_DAYS("未来 30 天"), ALL("不限日期"), CUSTOM("自定义")
 }
 
 internal data class HomeRange(val option: RangeOption, val dates: LocalDateRange? = null) {
     fun window(today: LocalDate): LocalDateRange? = when (option) {
         RangeOption.TODAY -> today..today
-        RangeOption.WEEK -> today..today.plus(6, DateTimeUnit.DAY)
-        RangeOption.MONTH -> today..today.plus(29, DateTimeUnit.DAY)
+        RangeOption.NEXT_7_DAYS -> today..today.plus(6, DateTimeUnit.DAY)
+        RangeOption.NEXT_30_DAYS -> today..today.plus(29, DateTimeUnit.DAY)
         RangeOption.ALL -> null
         RangeOption.CUSTOM -> checkNotNull(dates)
     }
@@ -53,7 +53,7 @@ internal data class HomeRange(val option: RangeOption, val dates: LocalDateRange
 
 internal data class HomeFilters(
     val events: HomeRange = HomeRange(RangeOption.TODAY),
-    val todos: HomeRange = HomeRange(RangeOption.WEEK),
+    val todos: HomeRange = HomeRange(RangeOption.NEXT_7_DAYS),
 )
 
 internal data class CalendarSelection(val day: LocalDate? = null, val mode: CalendarMode = CalendarMode.WEEK) {
@@ -100,7 +100,7 @@ internal fun LiteTodoListCore.agenda(
         publishedTodoOccurrences(now).map { it.todo.asCalendarTodo("${it.id.templateId}/${it.id.publishAt}") })
         .sortedWith(compareBy({ it.deadline }, { it.id }))
     val homeTodos = todos.filter {
-        it.status == TodoStatus.PENDING && it.isPublishedAt(now) &&
+        it.status == TodoStatus.INCOMPLETE && it.isPublishedAt(now) &&
             (todoDates == null || it.deadline.toLocalDateTime(zone).date in todoDates)
     }
     return Agenda(
@@ -117,11 +117,8 @@ internal fun CalendarTodo.isPublishedAt(now: Instant): Boolean = publishAt?.let 
 internal val TodoTemplateHistory.lastTemplate: TodoTemplate
     get() = checkNotNull(revisions.last { it.template != null }.template)
 
-internal fun LiteTodoListCore.setDone(todo: CalendarTodo, done: Boolean) =
-    setStatus(todo, if (done) TodoStatus.RESOLVED else TodoStatus.PENDING)
-
-internal fun LiteTodoListCore.setStatus(todo: CalendarTodo, status: TodoStatus) {
+internal fun LiteTodoListCore.setTodoStatus(todo: CalendarTodo, status: TodoStatus) {
     val id = Uuid.parse(todo.id.substringBefore('/'))
-    if ('/' in todo.id) setTodoOccurrenceStatus(TodoOccurrenceId(id, checkNotNull(todo.publishAt)), status)
+    if ('/' in todo.id) setTodoStatus(TodoOccurrenceId(id, checkNotNull(todo.publishAt)), status)
     else setTodoStatus(id, status)
 }

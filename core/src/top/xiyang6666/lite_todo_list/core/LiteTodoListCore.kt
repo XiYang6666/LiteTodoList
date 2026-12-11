@@ -7,7 +7,7 @@ import kotlinx.datetime.toLocalDateTime
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
-import top.xiyang6666.lite_todo_list.core.model.EventRecord
+import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.model.Metadata
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrence
@@ -49,22 +49,22 @@ class LiteTodoListCore(
 
     val todoList: List<Item<Todo>>
         get() = items().mapNotNull { (value, meta) ->
-            (value as? RecordValue.Task)?.let { Item(it.todo, meta) }
+            (value as? RecordValue.Todo)?.let { Item(it.todo, meta) }
         }
 
     val eventList: List<Item<Event>>
         get() = items().mapNotNull { (value, meta) ->
-            (value as? RecordValue.Activity)?.let { Item(it.event, meta) }
+            (value as? RecordValue.Event)?.let { Item(it.event, meta) }
         }
 
     val todoTemplates: List<Item<TodoTemplate>>
         get() = items().mapNotNull { (value, meta) ->
-            (value as? RecordValue.Template)?.history?.current?.let { Item(it, meta) }
+            (value as? RecordValue.TodoTemplateHistory)?.history?.current?.let { Item(it, meta) }
         }
 
     val todoTemplateHistories: List<Item<TodoTemplateHistory>>
         get() = items().mapNotNull { (value, meta) ->
-            (value as? RecordValue.Template)?.let { Item(it.history, meta) }
+            (value as? RecordValue.TodoTemplateHistory)?.let { Item(it.history, meta) }
         }
 
     /** Todo snapshots deleted on this device, newest first. */
@@ -91,17 +91,17 @@ class LiteTodoListCore(
                     operation.recordId,
                     local,
                     state.records[operation.key],
-                    (local as? RecordValue.Occurrence)?.occurrence?.id
+                    (local as? RecordValue.TodoOccurrence)?.occurrence?.id
                 )
             }
         }
 
-    fun publishedTodos(): List<Item<Todo>> {
+    fun publishedManualTodos(): List<Item<Todo>> {
         val now = clock.now()
         return todoList.filter { it.item.isPublishedAt(now) }
     }
 
-    fun scheduledTodos(): List<Item<Todo>> {
+    fun scheduledManualTodos(): List<Item<Todo>> {
         val now = clock.now()
         return todoList.filterNot { it.item.isPublishedAt(now) }
     }
@@ -123,7 +123,7 @@ class LiteTodoListCore(
         var last: LocalDate? = null
         for ((value, _) in items) {
             when (value) {
-                is RecordValue.Template -> for (revision in value.history.revisions) {
+                is RecordValue.TodoTemplateHistory -> for (revision in value.history.revisions) {
                     val template = revision.template ?: continue
                     if (revision.effectiveAt > now) continue
                     val zone = TimeZone.of(template.zoneId)
@@ -132,7 +132,7 @@ class LiteTodoListCore(
                     first = first?.let { minOf(it, start) } ?: start
                     last = last?.let { maxOf(it, end) } ?: end
                 }
-                is RecordValue.Occurrence -> if (value.occurrence.id.publishAt <= now) {
+                is RecordValue.TodoOccurrence -> if (value.occurrence.id.publishAt <= now) {
                     val date = value.occurrence.date
                     first = first?.let { minOf(it, date) } ?: date
                     last = last?.let { maxOf(it, date) } ?: date
@@ -156,15 +156,15 @@ class LiteTodoListCore(
     }
 
     fun saveTodo(todo: Todo, id: Uuid = Uuid.random()): Uuid {
-        store.update { it.save(id, RecordValue.Task(todo)) }
+        store.update { it.save(id, RecordValue.Todo(todo)) }
         return id
     }
 
     fun setTodoStatus(id: Uuid, status: TodoStatus) {
         store.update { state ->
-            val task = state.value(id.toString()) as? RecordValue.Task ?: error("Unknown todo")
-            require(task.todo.isPublishedAt(clock.now())) { "The todo has not been published" }
-            state.stageRecord(id, RecordValue.Task(task.todo.copy(status = status)))
+            val todo = (state.value(id.toString()) as? RecordValue.Todo)?.todo ?: error("Unknown todo")
+            require(todo.isPublishedAt(clock.now())) { "The todo has not been published" }
+            state.stageRecord(id, RecordValue.Todo(todo.copy(status = status)))
         }
     }
 
@@ -178,7 +178,7 @@ class LiteTodoListCore(
 
     fun saveTodoTemplate(template: TodoTemplate, id: Uuid = Uuid.random()): Uuid {
         store.update { state ->
-            val existing = state.value(id.toString()) as? RecordValue.Template
+            val existing = state.value(id.toString()) as? RecordValue.TodoTemplateHistory
             val now = clock.now()
             val history = existing?.history?.revise(template, now) ?: TodoTemplateHistory(
                 listOf(
@@ -188,40 +188,40 @@ class LiteTodoListCore(
                     )
                 )
             )
-            state.save(id, RecordValue.Template(history))
+            state.save(id, RecordValue.TodoTemplateHistory(history))
         }
         return id
     }
 
     fun stopTodoTemplate(id: Uuid) {
         store.update { state ->
-            val template = state.value(id.toString()) as? RecordValue.Template ?: error("Unknown todo template")
+            val template = state.value(id.toString()) as? RecordValue.TodoTemplateHistory ?: error("Unknown todo template")
             state.stopTemplate(id, template.history)
         }
     }
 
-    fun setTodoOccurrenceStatus(id: TodoOccurrenceId, status: TodoStatus) {
+    fun setTodoStatus(id: TodoOccurrenceId, status: TodoStatus) {
         store.update { state ->
             require(id.publishAt <= clock.now()) { "The todo occurrence has not been published" }
-            val existing = (state.value(id.recordKey()) as? RecordValue.Occurrence)?.occurrence
-            val template = state.value(id.templateId.toString()) as? RecordValue.Template
+            val existing = (state.value(id.recordKey()) as? RecordValue.TodoOccurrence)?.occurrence
+            val template = state.value(id.templateId.toString()) as? RecordValue.TodoTemplateHistory
             val generated = template?.history?.occurrence(id)
             val occurrence = existing ?: generated ?: error("Unknown todo occurrence")
             state.enqueue(
                 id.templateId,
-                RecordValue.Occurrence(occurrence.copy(todo = occurrence.todo.copy(status = status))),
-                generated?.let { RecordValue.Occurrence(it) },
+                RecordValue.TodoOccurrence(occurrence.copy(todo = occurrence.todo.copy(status = status))),
+                generated?.let { RecordValue.TodoOccurrence(it) },
             )
         }
     }
 
-    fun createEvent(title: String, description: String, rules: List<EventRecord>, zone: TimeZone? = null): Uuid {
+    fun createEvent(title: String, description: String, rules: List<EventRule>, zone: TimeZone? = null): Uuid {
         val eventZone = zone ?: defaultTimeZone.takeIf { rules.any { it.daySchedule is EventDaySchedule.TimeSlots } }
         return saveEvent(Event(title, description, rules, eventZone?.id))
     }
 
     fun saveEvent(event: Event, id: Uuid = Uuid.random()): Uuid {
-        store.update { it.save(id, RecordValue.Activity(event)) }
+        store.update { it.save(id, RecordValue.Event(event)) }
         return id
     }
 
@@ -230,12 +230,12 @@ class LiteTodoListCore(
         store.update { state ->
             when (val value = state.value(id.toString())) {
                 null -> state
-                is RecordValue.Task -> {
+                is RecordValue.Todo -> {
                     val deleted = DeletedTodo(id, value.todo, clock.now())
                     state.copy(deletedTodos = state.deletedTodos + (id to deleted))
                         .stageRecord(id, null)
                 }
-                is RecordValue.Template -> state.stopTemplate(id, value.history)
+                is RecordValue.TodoTemplateHistory -> state.stopTemplate(id, value.history)
                 else -> state.stageRecord(id, null)
             }
         }
@@ -245,7 +245,7 @@ class LiteTodoListCore(
         store.update { state ->
             val deleted = state.deletedTodos[id] ?: return@update state
             if (state.value(id.toString()) != null) return@update state
-            state.stageRecord(id, RecordValue.Task(deleted.todo)).removeRestoredTodos()
+            state.stageRecord(id, RecordValue.Todo(deleted.todo)).removeRestoredTodos()
         }
     }
 
@@ -310,8 +310,8 @@ class LiteTodoListCore(
             val id = conflict.operation.recordId
             val local = migrated.value(key)
             val remote = migrated.records[key]?.value
-            val value = if (local is RecordValue.Template && remote is RecordValue.Template) {
-                RecordValue.Template(local.history.rebaseOnto(remote.history, clock.now()))
+            val value = if (local is RecordValue.TodoTemplateHistory && remote is RecordValue.TodoTemplateHistory) {
+                RecordValue.TodoTemplateHistory(local.history.rebaseOnto(remote.history, clock.now()))
             } else local
             val resolved = if (key == id.toString() && id != SETTINGS_ID) cleared.stageRecord(id, value)
                 else cleared.enqueue(id, value)
@@ -334,13 +334,13 @@ class LiteTodoListCore(
     private fun todoOccurrences(dates: LocalDateRange, items: List<Item<RecordValue>> = items()): List<TodoOccurrence> {
         val occurrences = mutableMapOf<TodoOccurrenceId, TodoOccurrence>()
         for ((value, meta) in items) {
-            if (value is RecordValue.Template) {
+            if (value is RecordValue.TodoTemplateHistory) {
                 for (occurrence in value.history.occurrences(meta.id, dates)) occurrences[occurrence.id] = occurrence
             }
         }
         // A saved occurrence survives even if another device had a different template revision when it acted.
         for ((value, _) in items) {
-            if (value is RecordValue.Occurrence && value.occurrence.date in dates) {
+            if (value is RecordValue.TodoOccurrence && value.occurrence.date in dates) {
                 occurrences[value.occurrence.id] = value.occurrence
             }
         }
@@ -348,7 +348,7 @@ class LiteTodoListCore(
     }
 
     private fun ClientState.stopTemplate(id: Uuid, history: TodoTemplateHistory): ClientState =
-        if (history.current == null) this else stageRecord(id, RecordValue.Template(history.revise(null, clock.now())))
+        if (history.current == null) this else stageRecord(id, RecordValue.TodoTemplateHistory(history.revise(null, clock.now())))
 
     private fun ClientState.value(key: String): RecordValue? {
         val edit = recordDrafts[key] ?: pending.lastOrNull { it.operation.key == key }
@@ -365,20 +365,20 @@ class LiteTodoListCore(
     private fun ClientState.enqueue(
         id: Uuid,
         value: RecordValue?,
-        implicitValue: RecordValue.Occurrence? = null,
+        implicitValue: RecordValue.TodoOccurrence? = null,
     ): ClientState {
         val operation = SyncOperation(Uuid.random(), id, null, value)
         val record = records[operation.key]
         val edit = PendingEdit(operation.copy(baseVersion = record?.version), clock.now(),
             submitted = false)
-        if (value is RecordValue.Occurrence) {
+        if (value is RecordValue.TodoOccurrence) {
             val index = pending.indexOfLast { it.operation.key == operation.key }
             val previous = pending.getOrNull(index)
             if (previous == null) {
                 if (value == (record?.value ?: implicitValue)) return this
             } else {
                 if (value == previous.operation.value) return this
-                if (previous.operation.value is RecordValue.Occurrence && !previous.submitted && !previous.conflicted) {
+                if (previous.operation.value is RecordValue.TodoOccurrence && !previous.submitted && !previous.conflicted) {
                     val predecessor = pending.subList(0, index).lastOrNull { it.operation.key == operation.key }
                     val reverted = if (predecessor != null) {
                         value == predecessor.operation.value
@@ -446,7 +446,7 @@ class LiteTodoListCore(
         // Preserve the snapshot until a live record is confirmed, so a rejected restore remains recoverable.
         val remaining = deletedTodos.filterKeys { id ->
             val key = id.toString()
-            key in pendingKeys || key in recordDrafts || records[key]?.value !is RecordValue.Task
+            key in pendingKeys || key in recordDrafts || records[key]?.value !is RecordValue.Todo
         }
         return if (remaining.size == deletedTodos.size) this else copy(deletedTodos = remaining)
     }

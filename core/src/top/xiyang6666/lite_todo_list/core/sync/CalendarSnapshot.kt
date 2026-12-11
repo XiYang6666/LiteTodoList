@@ -79,18 +79,18 @@ internal fun projectCalendarSnapshot(
 
     for ((id, value) in records) {
         when (value) {
-            is RecordValue.Activity -> events.addAll(window.events(id, value.event))
-            is RecordValue.Task -> if (window.includes(value.todo)) {
+            is RecordValue.Event -> events.addAll(window.events(id, value.event))
+            is RecordValue.Todo -> if (window.includes(value.todo)) {
                 val key = id.toString()
                 todos[key] = value.todo.snapshot(key)
             }
-            is RecordValue.Template -> window.addOccurrences(id, value.history, todos)
+            is RecordValue.TodoTemplateHistory -> window.addOccurrences(id, value.history, todos)
             else -> Unit
         }
     }
     // A stored instance takes precedence over the generated instance, including its original dates.
     for ((_, value) in records) {
-        val occurrence = (value as? RecordValue.Occurrence)?.occurrence ?: continue
+        val occurrence = (value as? RecordValue.TodoOccurrence)?.occurrence ?: continue
         val key = occurrence.id.recordKey()
         if (window.includes(occurrence.todo, occurrence.deadlineAtEndOfDay)) {
             todos[key] = occurrence.todo.snapshot(key, occurrence.deadlineAtEndOfDay)

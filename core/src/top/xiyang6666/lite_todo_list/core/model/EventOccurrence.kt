@@ -27,14 +27,14 @@ sealed interface EventOccurrence {
 fun Event.occurrences(dates: LocalDateRange): List<EventOccurrence> {
     val zone = zoneId?.let(TimeZone::of)
     val occurrences = mutableSetOf<EventOccurrence>()
-    for (rule in records) {
+    for (rule in rules) {
         for (date in rule.recurrence.matchingDates(rule.dateRange, dates)) {
             when (val schedule = rule.daySchedule) {
                 EventDaySchedule.AllDay -> occurrences.add(EventOccurrence.AllDay(date))
                 is EventDaySchedule.TimeSlots -> {
                     val eventZone = checkNotNull(zone)
                     val dayEnd = date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(eventZone)
-                    for (slot in schedule.ranges) {
+                    for (slot in schedule.slots) {
                         val start = LocalDateTime(date, slot.start).scheduledInstant(eventZone) ?: continue
                         val end = start + slot.duration
                         if (end <= dayEnd) occurrences.add(EventOccurrence.Timed(date, start, end))

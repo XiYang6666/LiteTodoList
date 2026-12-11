@@ -81,7 +81,7 @@ internal fun LazyListScope.calendarPage(agenda: Agenda, selection: CalendarSelec
 private fun LazyListScope.agendaDay(agenda: Agenda, day: LocalDate) {
     val events = agenda.eventsOn(day)
     item { SectionHeader("${day.month.ordinal + 1}月${day.day}日 · ${weekdays[day.dayOfWeek.ordinal]}") }
-    if (events.isEmpty()) item { EmptyLine("没有活动") }
+    if (events.isEmpty()) item { EmptyLine("没有事件") }
     items(events) { EventRow(it, agenda) }
 }
 
@@ -107,7 +107,7 @@ private fun MonthGrid(selected: LocalDate, agenda: Agenda, select: (LocalDate) -
                         Surface(
                             onClick = { select(day) },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
-                                contentDescription = day.shortLabel() + if (hasEvents) "，有活动" else ""
+                                contentDescription = day.shortLabel() + if (hasEvents) "，有事件" else ""
                             },
                             shape = MaterialTheme.shapes.medium,
                             color = when (day) {

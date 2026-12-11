@@ -7,13 +7,13 @@ import kotlinx.datetime.Month
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class Recurrence(val conditions: List<RecurrenceCondition>) {
+data class Recurrence(val conditionGroups: List<RecurrenceConditionGroup>) {
     init {
-        require(conditions.isNotEmpty()) { "Use CalendarSelector.Always to match every date" }
+        require(conditionGroups.isNotEmpty()) { "Use DateSelector.Always to match every date" }
     }
 
     fun matches(date: LocalDate, anchor: LocalDate): Boolean =
-        date >= anchor && conditions.any { condition -> condition.rules.all { it.matches(date, anchor) } }
+        date >= anchor && conditionGroups.any { group -> group.conditions.all { it.matches(date, anchor) } }
 
     /** Filters the requested window while keeping the original rule start as the recurrence anchor. */
     internal fun matchingDates(ruleDates: LocalDateRange, queryDates: LocalDateRange): Sequence<LocalDate> {
@@ -23,28 +23,28 @@ data class Recurrence(val conditions: List<RecurrenceCondition>) {
     }
 
     companion object {
-        val Daily = Recurrence(listOf(RecurrenceCondition(listOf(RecurrenceRule.Include(CalendarSelector.Always)))))
+        val Daily = Recurrence(listOf(RecurrenceConditionGroup(listOf(RecurrenceCondition.Include(DateSelector.Always)))))
     }
 }
 
 @Serializable
-data class RecurrenceCondition(
-    val rules: List<RecurrenceRule>
+data class RecurrenceConditionGroup(
+    val conditions: List<RecurrenceCondition>
 ) {
     init {
-        require(rules.isNotEmpty()) { "A condition group cannot be empty" }
+        require(conditions.isNotEmpty()) { "A condition group cannot be empty" }
     }
 }
 
 @Serializable
-sealed interface RecurrenceRule {
-    val selector: CalendarSelector
+sealed interface RecurrenceCondition {
+    val selector: DateSelector
 
     @Serializable
-    data class Include(override val selector: CalendarSelector) : RecurrenceRule
+    data class Include(override val selector: DateSelector) : RecurrenceCondition
 
     @Serializable
-    data class Exclude(override val selector: CalendarSelector) : RecurrenceRule
+    data class Exclude(override val selector: DateSelector) : RecurrenceCondition
 
     fun matches(date: LocalDate, anchor: LocalDate): Boolean {
         val matches = selector.matches(date, anchor)
@@ -53,34 +53,34 @@ sealed interface RecurrenceRule {
 }
 
 @Serializable
-sealed interface CalendarSelector {
+sealed interface DateSelector {
     @Serializable
-    data object Always : CalendarSelector
+    data object Always : DateSelector
 
     @Serializable
-    data class Every(val interval: Int, val frequency: Frequency) : CalendarSelector {
+    data class Every(val interval: Int, val frequency: Frequency) : DateSelector {
         init {
             require(interval > 0) { "A recurrence interval must be positive" }
         }
     }
 
     @Serializable
-    data class DaysOfWeek(val days: Set<DayOfWeek>) : CalendarSelector {
+    data class DaysOfWeek(val days: Set<DayOfWeek>) : DateSelector {
         init { require(days.isNotEmpty()) }
     }
 
     @Serializable
-    data class DaysOfMonth(val days: Set<Int>) : CalendarSelector {
+    data class DaysOfMonth(val days: Set<Int>) : DateSelector {
         init { require(days.isNotEmpty() && days.all { it in 1..31 }) }
     }
 
     @Serializable
-    data class DaysOfYear(val days: Set<Int>) : CalendarSelector {
+    data class DaysOfYear(val days: Set<Int>) : DateSelector {
         init { require(days.isNotEmpty() && days.all { it in 1..366 }) }
     }
 
     @Serializable
-    data class MonthDaysOfYear(val dates: Set<Pair<Month, Int>>) : CalendarSelector {
+    data class MonthDaysOfYear(val dates: Set<Pair<Month, Int>>) : DateSelector {
         init {
             require(dates.isNotEmpty() && dates.all { (month, day) ->
                 val lastDay = when (month) {
@@ -94,17 +94,17 @@ sealed interface CalendarSelector {
     }
 
     @Serializable
-    data class WeekdayOccurrencesInMonth(val weeks: Set<Int>) : CalendarSelector {
+    data class WeekdayOccurrencesInMonth(val weeks: Set<Int>) : DateSelector {
         init { require(weeks.isNotEmpty() && weeks.all { it in 1..5 }) }
     }
 
     @Serializable
-    data class WeekdayOccurrencesInYear(val weeks: Set<Int>) : CalendarSelector {
+    data class WeekdayOccurrencesInYear(val weeks: Set<Int>) : DateSelector {
         init { require(weeks.isNotEmpty() && weeks.all { it in 1..53 }) }
     }
 
     @Serializable
-    data class MonthsOfYear(val months: Set<Month>) : CalendarSelector {
+    data class MonthsOfYear(val months: Set<Month>) : DateSelector {
         init { require(months.isNotEmpty()) }
     }
 

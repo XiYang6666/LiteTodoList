@@ -45,7 +45,7 @@ import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
 
 internal enum class DeadlineKind(val label: String, val example: String, val offsetLabel: String? = null) {
-    ELAPSED("发布后按时分计算", "发布 1 小时 30 分钟后"),
+    ELAPSED("发布后经过指定时长", "发布 1 小时 30 分钟后"),
     AFTER_DAYS("发布后按天数计算", "发布 3 天后", "几天后（0 表示当天）"),
     IN_WEEK("按周选星期几", "两周后的周五", "几周后（0 表示本周）"),
     DAY_IN_MONTH("按月选几号", "下个月 20 号", "几个月后（0 表示本月）"),
@@ -251,13 +251,13 @@ internal fun DeadlinePreviewDialog(
                     else -> {
                         previews.forEach { PreviewRow(it, zone) }
                         if (previews.any { it.resolution is DeadlineResolution.Failure }) {
-                            Text("截止时间无效的场次会跳过。", color = MaterialTheme.colorScheme.error)
+                            Text("截止时间无效的待办不会生成。", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(save, enabled = previews != null) { Text("保存模板") } },
+        confirmButton = { TextButton(save, enabled = previews != null) { Text("保存待办模板") } },
         dismissButton = { TextButton(close) { Text("返回编辑") } },
     )
 }
