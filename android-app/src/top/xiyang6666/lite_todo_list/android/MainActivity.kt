@@ -22,6 +22,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaScreen
+import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaViewModel
+import top.xiyang6666.lite_todo_list.android.ui.agenda.LOCAL_NETWORK_PERMISSION
+import kotlin.time.Duration.Companion.seconds
 
 class MainActivity : ComponentActivity() {
     private val agenda by viewModels<AgendaViewModel>()
@@ -54,7 +58,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     agenda.refresh()
-                    delay(30_000)
+                    delay(30.seconds)
                 }
             }
         }

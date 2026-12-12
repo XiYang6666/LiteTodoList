@@ -1,0 +1,116 @@
+package top.xiyang6666.lite_todo_list.android.ui.editor
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import top.xiyang6666.lite_todo_list.android.agenda.HomeFilters
+import top.xiyang6666.lite_todo_list.android.agenda.HomeRange
+import top.xiyang6666.lite_todo_list.android.agenda.RangeOption
+import top.xiyang6666.lite_todo_list.android.agenda.agenda
+import top.xiyang6666.lite_todo_list.android.agenda.eventsOn
+import top.xiyang6666.lite_todo_list.android.calendar.CalendarSelection
+import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
+import top.xiyang6666.lite_todo_list.android.ui.components.dateRange
+import top.xiyang6666.lite_todo_list.android.ui.components.dialTime
+import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.model.Event
+import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
+import top.xiyang6666.lite_todo_list.core.model.EventRule
+import top.xiyang6666.lite_todo_list.core.model.Recurrence
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+class EventEditorTest {
+    @Test
+    fun pickerKeepsPreciseTimeWhenItsHourAndMinuteHaveNotChanged() {
+        val precise = LocalTime.parse("23:30:17.125")
+        assertEquals(precise, dialTime(precise, 23, 30))
+        assertEquals(LocalTime(23, 31), dialTime(precise, 23, 31))
+        assertEquals("24:00", eventTimeSlot(precise.toString(), END_OF_DAY_TIME).endLabel())
+        assertFailsWith<IllegalArgumentException> { eventTimeSlot(precise.toString(), "00:00") }
+    }
+
+    @Test
+    fun publicationTimesCanBeAddedAndReplacedWithoutMergingDuplicates() {
+        val morning = LocalTime.parse("09:00:30")
+        val evening = LocalTime(18, 0)
+        val noon = LocalTime(12, 0)
+        val both = setOf(morning, evening)
+        assertEquals(both, replacePublicationTime(setOf(morning), null, evening))
+        assertEquals(both, replacePublicationTime(both, morning, morning))
+        assertNull(replacePublicationTime(both, null, evening))
+        assertNull(replacePublicationTime(both, morning, evening))
+        assertEquals(setOf(morning, noon), replacePublicationTime(both, evening, noon))
+    }
+
+    @Test
+    fun dateRangeAcceptsSameDayAndYearBoundaries() {
+        val start = LocalDate(2026, 12, 31)
+        val end = LocalDate(2027, 1, 1)
+        assertEquals(start..start, dateRange(start.toString(), start.toString()))
+        assertEquals(start..end, dateRange(start.toString(), end.toString()))
+        assertNull(dateRange(end.toString(), start.toString()))
+    }
+
+    @Test
+    fun eventTimeSlotsRoundTripMidnightAndPreserveSeconds() {
+        val midnight = eventTimeSlot("23:30", "24:00")
+        assertEquals(30.minutes, midnight.duration)
+        assertEquals("24:00", midnight.endLabel())
+        val seconds = eventTimeSlot("09:30:15", "10:45:30")
+        assertEquals(LocalTime(9, 30, 15), seconds.start)
+        assertEquals("10:45:30", seconds.endLabel())
+        val schedule = EventDaySchedule.TimeSlots(slots = listOf(midnight, seconds))
+        val encoded = Json.encodeToString(schedule)
+        assertEquals(setOf("slots"), Json.parseToJsonElement(encoded).jsonObject.keys)
+        assertEquals(schedule, Json.decodeFromString<EventDaySchedule.TimeSlots>(encoded))
+        assertFailsWith<IllegalArgumentException> { eventTimeSlot("19:00", "08:00") }
+        assertFailsWith<IllegalArgumentException> { eventTimeSlot("24:00", "24:00") }
+    }
+
+    @Test
+    fun eventListUsesDefinitionsAndRefreshesOccurrencesAfterEditsAndDeletion() {
+        val core = LiteTodoListCore()
+        val now = Instant.parse("2026-12-10T12:00:00Z")
+        val day = LocalDate(2026, 12, 10)
+        fun agenda() = core.agenda(HomeFilters(), CalendarSelection(), now, TimeZone.UTC)
+        val original = Event("会议", "", listOf(EventRule(day..day, EventDaySchedule.AllDay, Recurrence.Daily)))
+        val id = core.saveEvent(original)
+        assertEquals(id, agenda().eventDefinitions.single().meta.id)
+        assertEquals(1, agenda().todayEvents.size)
+
+        val times = EventDaySchedule.TimeSlots(listOf(eventTimeSlot("09:00", "10:00"), eventTimeSlot("15:00", "16:00")))
+        val edited = original.copy(title = "例会", rules = listOf(original.rules.single().copy(daySchedule = times)),
+            zoneId = "UTC")
+        core.saveEvent(edited, id)
+        val state = agenda()
+        assertEquals(edited, state.eventDefinitions.single().item)
+        assertEquals(listOf("例会", "例会"), state.todayEvents.map { it.title })
+        assertEquals(state.todayEvents, state.eventsOn(day))
+        core.delete(id)
+        assertTrue(agenda().eventDefinitions.isEmpty())
+        assertTrue(agenda().eventsOn(day).isEmpty())
+    }
+
+    @Test
+    @Suppress("DestructuringDeclaration")
+    fun todayIncludesCrossMidnightEventEvenWhenTheFilterIsTomorrow() {
+        val core = LiteTodoListCore()
+        val today = LocalDate(2026, 12, 10)
+        val tomorrow = LocalDate(2026, 12, 11)
+        val schedule = EventDaySchedule.TimeSlots(listOf(eventTimeSlot("15:30", "16:30")))
+        core.saveEvent(Event("跨日会议", "", listOf(EventRule(today..today, schedule, Recurrence.Daily)), "UTC"))
+        core.saveEvent(Event("明天的安排", "", listOf(EventRule(tomorrow..tomorrow, EventDaySchedule.AllDay, Recurrence.Daily))))
+        val state = core.agenda(HomeFilters(events = HomeRange(RangeOption.CUSTOM, tomorrow..tomorrow)),
+            CalendarSelection(), Instant.parse("2026-12-10T12:00:00Z"), TimeZone.of("Asia/Shanghai"))
+        assertEquals(listOf("跨日会议"), state.todayEvents.map { it.title })
+        assertEquals(listOf("明天的安排"), state.otherEvents.map { it.title })
+    }
+}
