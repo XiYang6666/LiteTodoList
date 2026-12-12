@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,11 +27,6 @@ internal fun TimeSlotEditor(start: String, end: String, change: (String, String)
     }
 }
 
-private typealias SlotDraft = Triple<String?, String, String>
-
-private fun slotDraft(value: DayTimeSlot?, id: Uuid? = null): SlotDraft =
-    Triple(id?.toString(), value?.start?.toString() ?: "09:00", value?.endLabel() ?: "10:00")
-
 private fun FieldValue<*>.link() = (this as? FieldValue.Reference)?.id?.toString()
 
 @Composable
@@ -49,14 +45,14 @@ internal fun EventRuleEditor(
     val initialSlots = (rule?.daySchedule as? EventDaySchedule.TimeSlots)?.slots
     var allDay by rememberSaveable { mutableStateOf(initialSlots == null) }
     var slotsJson by rememberSaveable {
-        mutableStateOf(Json.encodeToString(initialSlots?.map {
-            slotDraft(resolver.slot(it), (it as? FieldValue.Reference)?.id)
-        } ?: listOf(slotDraft(null))))
+        val drafts = initialSlots?.map { SlotDraft.from(it) } ?: listOf(SlotDraft.Literal())
+        mutableStateOf(Json.encodeToString<List<SlotDraft>>(drafts))
     }
     val slots = remember(slotsJson) { Json.decodeFromString<List<SlotDraft>>(slotsJson) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    var picker by rememberSaveable { mutableStateOf<TimeKind?>(null) }
-    var index by rememberSaveable { mutableIntStateOf(-1) }
+    var targetJson by rememberSaveable { mutableStateOf<String?>(null) }
+    val target = targetJson?.let { Json.decodeFromString<PickerTarget>(it) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf<String?>(null) }
     // An independent save can finish just before the refreshed agenda arrives.
     var created by rememberSaveable { mutableStateOf("{}") }
@@ -68,32 +64,37 @@ internal fun EventRuleEditor(
         slotsJson = Json.encodeToString(updated)
         error = null
     }
-    fun apply(choices: List<TimeChoice>) {
-        val first = choices.first()
-        val id = first.id?.toString()
-        when (val time = first.time) {
-            is SharedDateRange -> {
-                from = time.value.start.toString()
-                through = time.value.endInclusive.toString()
-                rangeId = id
+    fun choose(destination: PickerTarget) {
+        targetJson = Json.encodeToString(destination)
+    }
+    fun dismiss() {
+        targetJson = null
+        creating = null
+    }
+    fun apply(destination: PickerTarget, choices: List<TimeChoice>) {
+        when (destination) {
+            PickerTarget.DateRange -> {
+                val choice = choices.single()
+                val dates = (choice.time as SharedDateRange).value
+                from = dates.start.toString()
+                through = dates.endInclusive.toString()
+                rangeId = choice.id?.toString()
             }
-            is SharedRecurrence -> {
-                repeatSeed = Json.encodeToString(time.value)
+            PickerTarget.Recurrence -> {
+                val choice = choices.single()
+                repeatSeed = Json.encodeToString((choice.time as SharedRecurrence).value)
                 revision++
-                repeatId = id
+                repeatId = choice.id?.toString()
             }
-            is SharedTimeSlot -> {
-                val values = choices.map { slotDraft((it.time as SharedTimeSlot).value, it.id) }
-                setSlots(if (index == -1) slots + values else slots.toMutableList().also { it[index] = values.single() })
-            }
+            is PickerTarget.Slots -> setSlots(slots.applySlots(destination, choices))
         }
-        picker = null
+        dismiss()
         error = null
     }
-    fun create(i: Int = -1, value: () -> SharedTime) {
+    fun create(destination: PickerTarget, value: () -> SharedTime) {
         try {
-            index = i
             creating = Json.encodeToString<SharedTime>(value())
+            choose(destination)
         } catch (ex: IllegalArgumentException) {
             error = ex.message
         }
@@ -104,15 +105,7 @@ internal fun EventRuleEditor(
         try {
             val dates = rangeId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentDates())
             val recurrence = repeatId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentRepeat())
-            val schedule = if (allDay) EventDaySchedule.AllDay else EventDaySchedule.TimeSlots(
-                slots.mapIndexed { i, draft ->
-                    draft.first?.let { FieldValue.Reference(Uuid.parse(it)) } ?: try {
-                        FieldValue.Literal(eventTimeSlot(draft.second, draft.third))
-                    } catch (ex: IllegalArgumentException) {
-                        throw IllegalArgumentException("时段 ${i + 1} · ${ex.message}")
-                    }
-                }
-            )
+            val schedule = if (allDay) EventDaySchedule.AllDay else slots.toSchedule()
             save(EventRule(dates, schedule, recurrence))
         } catch (ex: IllegalArgumentException) {
             error = ex.message
@@ -121,9 +114,9 @@ internal fun EventRuleEditor(
     EditorForm("事件规则", "应用规则", rememberScrollState(), close, submit = ::submit, backLabel = "取消",
         saveState = EditorSave(error = error)) {
         EditorBlock(if (rangeId == null) null else "日期范围") {
-            FieldControls(rangeId, range, { picker = TimeKind.DATES },
-                { create { SharedDateRange("日期范围", currentDates()) } },
-                { apply(listOf(TimeChoice(null, range ?: SharedDateRange("日期范围", agenda.today..agenda.today)))) },
+            FieldControls(rangeId, range, { choose(PickerTarget.DateRange) },
+                { create(PickerTarget.DateRange) { SharedDateRange("日期范围", currentDates()) } },
+                { apply(PickerTarget.DateRange, listOf(TimeChoice(null, range ?: SharedDateRange("日期范围", agenda.today..agenda.today)))) },
                 label = "日期范围") {
                 DateRangeFields(from, { from = it; error = null }, through, { through = it; error = null })
             }
@@ -135,27 +128,29 @@ internal fun EventRuleEditor(
             }
             if (!allDay) {
                 slots.forEachIndexed { i, draft ->
-                    val linked = lookup(draft.first) as? SharedTimeSlot
-                    FieldControls(draft.first, linked, { index = i; picker = TimeKind.SLOT },
-                        { create(i) { SharedTimeSlot("时段", eventTimeSlot(draft.second, draft.third)) } },
-                        { setSlots(slots.toMutableList().also { it[i] = slotDraft(linked?.value) }) },
+                    val id = (draft as? SlotDraft.Reference)?.id?.toString()
+                    val linked = lookup(id) as? SharedTimeSlot
+                    val destination = PickerTarget.ReplaceSlot(i)
+                    FieldControls(id, linked, { choose(destination) },
+                        { create(destination) { SharedTimeSlot("时段", (draft as SlotDraft.Literal).value()) } },
+                        {
+                            val literal = linked?.let { SlotDraft.Literal(it.value) } ?: SlotDraft.Literal()
+                            setSlots(slots.replaceSlot(i, literal))
+                        },
                         if (slots.size > 1) ({ setSlots(slots.filterIndexed { j, _ -> i != j }) }) else null,
                         "时段 ${i + 1}") {
-                        TimeSlotEditor(draft.second, draft.third) { start, end ->
-                            setSlots(slots.toMutableList().also { it[i] = Triple(null, start, end) })
+                        if (draft is SlotDraft.Literal) TimeSlotEditor(draft.start, draft.end) { start, end ->
+                            setSlots(slots.replaceSlot(i, SlotDraft.Literal(start, end)))
                         }
                     }
                 }
-                FlowRow {
-                    TextButton({ setSlots(slots + slotDraft(null)) }) { Text("＋ 添加时段") }
-                    TextButton({ index = -1; picker = TimeKind.SLOT }) { Text("使用已有时段") }
-                }
+                TextButton({ adding = true }) { Text("添加时段") }
             }
         }
         EditorBlock(if (repeatId == null) null else "重复设置") {
-            FieldControls(repeatId, pattern, { picker = TimeKind.REPEAT },
-                { create { SharedRecurrence("重复规则", currentRepeat()) } },
-                { apply(listOf(TimeChoice(null, pattern ?: SharedRecurrence("重复规则", Recurrence.Daily)))) },
+            FieldControls(repeatId, pattern, { choose(PickerTarget.Recurrence) },
+                { create(PickerTarget.Recurrence) { SharedRecurrence("重复规则", currentRepeat()) } },
+                { apply(PickerTarget.Recurrence, listOf(TimeChoice(null, pattern ?: SharedRecurrence("重复规则", Recurrence.Daily)))) },
                 label = "重复设置") {
                 key(revision) { RecurrenceEditor(repeat) { error = null } }
             }
@@ -163,15 +158,38 @@ internal fun EventRuleEditor(
                 if (rangeId != null) range?.value?.start else dateRange(from, through)?.start)
         }
     }
-    picker?.let { kind ->
-        SharedValuePicker(agenda, kind, kind == TimeKind.SLOT && index == -1, { picker = null }, ::apply)
-    }
-    creating?.let { json ->
-        val time = Json.decodeFromString<SharedTime>(json)
-        SharedTimeEditor(agenda, actions, time.kind, null, time, { creating = null }) { id, saved, link ->
-            created = Json.encodeToString(extra + (id.toString() to saved))
-            if (link) apply(listOf(TimeChoice(id, saved)))
+    if (adding) AddSlotSheet(
+        close = { adding = false },
+        manual = { adding = false; setSlots(slots + SlotDraft.Literal()) },
+        existing = { adding = false; choose(PickerTarget.AppendSlots) },
+    )
+    if (target != null) {
+        val json = creating
+        if (json == null) {
+            SharedValuePicker(agenda, target.kind, target == PickerTarget.AppendSlots, ::dismiss) { apply(target, it) }
+        } else {
+            val time = Json.decodeFromString<SharedTime>(json)
+            SharedTimeEditor(agenda, actions, time.kind, null, time, ::dismiss) { id, saved, link ->
+                created = Json.encodeToString(extra + (id.toString() to saved))
+                if (link) apply(target, listOf(TimeChoice(id, saved)))
+            }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddSlotSheet(close: () -> Unit, manual: () -> Unit, existing: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = close) {
+        Text("添加时段", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
+        ListItem(
+            modifier = Modifier.clickable(onClick = manual),
+            supportingContent = { Text("设置独立的时间段") },
+        ) { Text("手动填写") }
+        ListItem(
+            modifier = Modifier.clickable(onClick = existing),
+            supportingContent = { Text("从共享库或已有事件中选择") },
+        ) { Text("使用已有") }
     }
 }
 
