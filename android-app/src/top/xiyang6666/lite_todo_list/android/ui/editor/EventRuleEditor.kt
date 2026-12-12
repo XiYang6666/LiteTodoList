@@ -1,12 +1,15 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -27,6 +30,11 @@ internal fun TimeSlotEditor(start: String, end: String, change: (String, String)
     }
 }
 
+internal val SlotDraftSaver = Saver<List<SlotDraft>, String>(
+    save = { Json.encodeToString(it) },
+    restore = { Json.decodeFromString<List<SlotDraft>>(it) },
+)
+
 private fun FieldValue<*>.link() = (this as? FieldValue.Reference)?.id?.toString()
 
 @Composable
@@ -44,11 +52,10 @@ internal fun EventRuleEditor(
     val repeat = key(revision) { rememberRepeatDraft(repeatSeed?.let { Json.decodeFromString<Recurrence>(it) }) }
     val initialSlots = (rule?.daySchedule as? EventDaySchedule.TimeSlots)?.slots
     var allDay by rememberSaveable { mutableStateOf(initialSlots == null) }
-    var slotsJson by rememberSaveable {
-        val drafts = initialSlots?.map { SlotDraft.from(it) } ?: listOf(SlotDraft.Literal())
-        mutableStateOf(Json.encodeToString<List<SlotDraft>>(drafts))
+    // Submit reads the current list from state, even when the button retains its callback.
+    var slots by rememberSaveable(stateSaver = SlotDraftSaver) {
+        mutableStateOf<List<SlotDraft>>(initialSlots?.map { SlotDraft.from(it) } ?: listOf(SlotDraft.Literal()))
     }
-    val slots = remember(slotsJson) { Json.decodeFromString<List<SlotDraft>>(slotsJson) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var targetJson by rememberSaveable { mutableStateOf<String?>(null) }
     val target = targetJson?.let { Json.decodeFromString<PickerTarget>(it) }
@@ -61,7 +68,7 @@ internal fun EventRuleEditor(
     val range = lookup(rangeId) as? SharedDateRange
     val pattern = lookup(repeatId) as? SharedRecurrence
     fun setSlots(updated: List<SlotDraft>) {
-        slotsJson = Json.encodeToString(updated)
+        slots = updated
         error = null
     }
     fun choose(destination: PickerTarget) {
@@ -101,18 +108,17 @@ internal fun EventRuleEditor(
     }
     fun currentDates() = requireNotNull(dateRange(from, through)) { "日期范围无效" }
     fun currentRepeat() = requireNotNull(repeat.value) { "请至少选择一周中的一天" }
-    fun submit() {
-        try {
-            val dates = rangeId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentDates())
-            val recurrence = repeatId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentRepeat())
-            val schedule = if (allDay) EventDaySchedule.AllDay else slots.toSchedule()
-            save(EventRule(dates, schedule, recurrence))
-        } catch (ex: IllegalArgumentException) {
-            error = ex.message
-        }
-    }
-    EditorForm("事件规则", "应用规则", rememberScrollState(), close, submit = ::submit, backLabel = "取消",
-        saveState = EditorSave(error = error)) {
+    EditorForm("事件规则", "应用规则", rememberScrollState(), close, backLabel = "取消",
+        saveState = EditorSave(error = error), submit = {
+            try {
+                val dates = rangeId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentDates())
+                val recurrence = repeatId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentRepeat())
+                val schedule = if (allDay) EventDaySchedule.AllDay else slots.toSchedule()
+                save(EventRule(dates, schedule, recurrence))
+            } catch (ex: IllegalArgumentException) {
+                error = ex.message
+            }
+    }) {
         EditorBlock(if (rangeId == null) null else "日期范围") {
             FieldControls(rangeId, range, { choose(PickerTarget.DateRange) },
                 { create(PickerTarget.DateRange) { SharedDateRange("日期范围", currentDates()) } },
@@ -144,7 +150,7 @@ internal fun EventRuleEditor(
                         }
                     }
                 }
-                TextButton({ adding = true }) { Text("添加时段") }
+                TextButton({ adding = true }) { ActionLabel(R.drawable.ic_add, "添加时段") }
             }
         }
         EditorBlock(if (repeatId == null) null else "重复设置") {
@@ -184,10 +190,12 @@ private fun AddSlotSheet(close: () -> Unit, manual: () -> Unit, existing: () -> 
         Text("添加时段", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
         ListItem(
             modifier = Modifier.clickable(onClick = manual),
+            leadingContent = { Icon(painterResource(R.drawable.ic_edit), null) },
             supportingContent = { Text("设置独立的时间段") },
         ) { Text("手动填写") }
         ListItem(
             modifier = Modifier.clickable(onClick = existing),
+            leadingContent = { Icon(painterResource(R.drawable.ic_library_books), null) },
             supportingContent = { Text("从共享库或已有事件中选择") },
         ) { Text("使用已有") }
     }
@@ -202,20 +210,21 @@ private fun FieldControls(
     if (id == null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(choose) { Text("使用已有") }
+            TextButton(choose) { ActionLabel(R.drawable.ic_library_books, "使用已有") }
             MoreMenu { hide ->
-                MenuAction("保存到共享库", hide, action = create)
-                if (remove != null) MenuAction("移除时段", hide, destructive = true, action = remove)
+                MenuAction("保存到共享库", hide, icon = R.drawable.ic_bookmark_add, action = create)
+                if (remove != null) MenuAction("移除时段", hide, destructive = true, icon = R.drawable.ic_delete_outline, action = remove)
             }
         }
         content()
     } else {
         LinkedValueCard(time) {
             MoreMenu { hide ->
-                MenuAction("更换关联", hide, action = choose)
-                MenuAction(if (time != null) "解除关联并编辑" else "改为手动填写", hide, action = detach)
+                MenuAction("更换关联", hide, icon = R.drawable.ic_swap_horiz, action = choose)
+                MenuAction(if (time != null) "解除关联并编辑" else "改为手动填写", hide,
+                    icon = if (time != null) R.drawable.ic_link_off else R.drawable.ic_edit, action = detach)
                 if (time != null) MenuAction("查看共享内容", hide) { details = true }
-                if (remove != null) MenuAction("移除时段", hide, destructive = true, action = remove)
+                if (remove != null) MenuAction("移除时段", hide, destructive = true, icon = R.drawable.ic_delete_outline, action = remove)
             }
         }
     }
@@ -235,7 +244,10 @@ private fun LinkedValueCard(time: SharedTime?, menu: @Composable () -> Unit) {
             Column(Modifier.weight(1f)) {
                 if (time == null) EditorError("关联不可用，请同步或更换关联")
                 else {
-                    Text("🔗 ${time.name}${if (time.archived) "（已归档）" else ""}", color = MaterialTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(painterResource(R.drawable.ic_link), "已关联", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(time.name + if (time.archived) "（已归档）" else "", color = MaterialTheme.colorScheme.primary)
+                    }
                     TimeSummary(time)
                 }
             }

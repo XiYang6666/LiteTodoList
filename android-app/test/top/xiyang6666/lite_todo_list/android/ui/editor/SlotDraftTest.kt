@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import androidx.compose.runtime.saveable.SaverScope
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.core.model.*
@@ -22,10 +23,10 @@ class SlotDraftTest {
         val day = LocalDate(2026, 12, 12)
         val target = Json.decodeFromString<PickerTarget>(Json.encodeToString<PickerTarget>(first))
         val slots = initial.applySlots(assertIs<PickerTarget.ReplaceSlot>(target), listOf(linked))
-        val encoded = Json.encodeToString(slots)
+        val encoded = with(SlotDraftSaver) { requireNotNull(SaverScope { true }.save(slots)) }
         assertFalse(encoded.contains("09:00"))
         assertFalse(encoded.contains("14:00"))
-        val restored = Json.decodeFromString<List<SlotDraft>>(encoded)
+        val restored = requireNotNull(SlotDraftSaver.restore(encoded))
         val schedule = restored.toSchedule()
         assertEquals(listOf<FieldValue<DayTimeSlot>>(FieldValue.Reference(id)), schedule.slots)
         val rule = EventRule(FieldValue.Reference(range), schedule, FieldValue.Reference(recurrence))
