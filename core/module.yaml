@@ -11,6 +11,8 @@ repositories:
 
 settings:
   kotlin:
+    version: 2.5.0
+    languageVersion: 2.5
     serialization:
       enabled: true
       version: 1.13.0
