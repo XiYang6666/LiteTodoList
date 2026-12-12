@@ -209,7 +209,7 @@ internal fun TimeSelectionForm(
             label = { Text("当天结束（24:00）") },
         )
         FieldVisibility(!endOfDay) {
-            InputMode(keyboard) { typing ->
+            InputMode(keyboard, hours) { typing ->
                 if (typing) {
                     OutlinedTextField(input, { input = it; invalid = false }, Modifier.fillMaxWidth(),
                         label = { Text("输入时刻") }, placeholder = { Text("HH:mm 或 HH:mm:ss") },

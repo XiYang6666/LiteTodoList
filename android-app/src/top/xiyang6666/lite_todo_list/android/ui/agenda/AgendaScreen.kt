@@ -73,7 +73,7 @@ private fun AgendaTopBar(
     val agenda = state.agenda
     TopAppBar(
         title = {
-            Crossfade(todoView?.title ?: page.title, animationSpec = tween(120)) { Text(it) }
+            Crossfade(todoView?.title ?: page.title, animationSpec = tween(FADE_MS)) { Text(it) }
         },
         navigationIcon = {
             if (todoView != null) TextButton(onClick = { onBack() }) { Text("返回") }
@@ -118,7 +118,7 @@ private fun AgendaNavigation(selected: Page, select: (Page) -> Unit) {
 @Composable
 private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
     var expanded by rememberSaveable(page) { mutableStateOf(false) }
-    AnimatedVisibility(visible, enter = fadeIn(tween(FIELD_MS)), exit = fadeOut(tween(100))) {
+    AnimatedVisibility(visible, enter = fadeIn(tween(FIELD_MS)), exit = fadeOut(tween(EXIT_MS))) {
         Box {
             ExtendedFloatingActionButton(onClick = {
                 when (page) {
@@ -129,7 +129,7 @@ private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
                     Page.CALENDAR -> Unit
                 }
             }) {
-                Crossfade(page, animationSpec = tween(120)) {
+                Crossfade(page, animationSpec = tween(FADE_MS)) {
                     Text(when (it) {
                         Page.TODOS -> "新建待办"
                         Page.TEMPLATES -> "新建待办模板"
@@ -598,9 +598,9 @@ internal fun SectionHeader(title: String, actionLabel: String? = null, action: (
 }
 
 internal fun LazyItemScope.agendaItemMotion(): Modifier = Modifier.animateItem(
-    fadeInSpec = tween(150),
+    fadeInSpec = tween(ENTER_MS),
     placementSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-    fadeOutSpec = tween(100),
+    fadeOutSpec = tween(EXIT_MS),
 )
 
 internal fun CalendarEvent.rowKey() = "event/$eventId/${start ?: date}/$endExclusive"

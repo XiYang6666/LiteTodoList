@@ -41,7 +41,7 @@ internal fun CalendarJumpForm(initial: LocalDate, chooseMonth: Boolean, close: (
             else typedYear?.let { select(it, month) }
         },
     ) {
-        InputMode(keyboard) { typing ->
+        InputMode(keyboard, wheel) { typing ->
             if (!typing) {
                 NumberWheel("年份", wheel) { it.toString().padStart(4, '0') }
             } else {

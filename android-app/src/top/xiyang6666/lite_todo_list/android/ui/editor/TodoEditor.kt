@@ -119,12 +119,9 @@ internal fun TodoEditor(
                 }
                 TimeField("发布时间", publicationTime, enabled = canEdit) { publicationTime = it; error = null }
                 EditorError(error.takeIf { title.isNotBlank() && it != "该时区没有这个截止时间" })
-                TextButton(onClick = { scheduled = false; error = null }, enabled = canEdit) {
-                    Text("取消定时发布")
-                }
             }
-            FieldVisibility(!scheduled) {
-                TextButton(onClick = { scheduled = true }, enabled = canEdit) { Text("设置发布时间") }
+            TextButton(onClick = { scheduled = !scheduled; error = null }, enabled = canEdit) {
+                Text(if (scheduled) "取消定时发布" else "设置发布时间")
             }
         }
     }

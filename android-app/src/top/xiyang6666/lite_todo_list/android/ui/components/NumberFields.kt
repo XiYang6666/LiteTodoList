@@ -255,7 +255,7 @@ internal fun BoundedNumberDialog(
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InputMode(keyboard) { typing ->
+                InputMode(keyboard, wheel) { typing ->
                     if (!typing) {
                         NumberWheel("数值", wheel, label = label)
                     } else {
