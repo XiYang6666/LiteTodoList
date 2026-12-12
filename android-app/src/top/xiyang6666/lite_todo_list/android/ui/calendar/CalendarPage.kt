@@ -2,27 +2,22 @@ package top.xiyang6666.lite_todo_list.android.ui.calendar
 
 import top.xiyang6666.lite_todo_list.core.sync.CalendarEvent
 import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.animation.*
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
-import androidx.compose.foundation.layout.fillMaxSize
-import top.xiyang6666.lite_todo_list.android.ui.components.CONTENT_MS
 import top.xiyang6666.lite_todo_list.android.ui.components.FADE_MS
-import top.xiyang6666.lite_todo_list.android.ui.components.horizontalMotion
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import top.xiyang6666.lite_todo_list.android.calendar.*
 import top.xiyang6666.lite_todo_list.android.ui.agenda.rowKey
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.FilterChip
@@ -32,13 +27,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -46,10 +39,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
 import top.xiyang6666.lite_todo_list.android.agenda.eventsOn
-import top.xiyang6666.lite_todo_list.android.calendar.CalendarMode
-import top.xiyang6666.lite_todo_list.android.calendar.CalendarSelection
-import top.xiyang6666.lite_todo_list.android.calendar.CalendarSettings
-import top.xiyang6666.lite_todo_list.android.calendar.inCalendarYear
 import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaListBlock
 import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaViewModel
 import top.xiyang6666.lite_todo_list.android.ui.agenda.EmptyLine
@@ -62,16 +51,6 @@ import top.xiyang6666.lite_todo_list.android.ui.components.MonthTiles
 import top.xiyang6666.lite_todo_list.android.ui.components.shortLabel
 import top.xiyang6666.lite_todo_list.android.ui.components.weekdays
 
-private data class CalendarFrame(
-    val mode: CalendarMode,
-    val day: LocalDate,
-    val agenda: Agenda,
-    val settings: CalendarSettings,
-) {
-    val start = if (mode == CalendarMode.YEAR) LocalDate(day.year, 1, 1)
-        else checkNotNull(agenda.calendarDates).start
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CalendarPage(
@@ -83,126 +62,204 @@ internal fun CalendarPage(
     openEvent: (String) -> Unit,
     openSettings: () -> Unit,
 ) {
-    val slidePx = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val mode = selection.mode
     val day = selection.day ?: agenda.today
-    val dates = selection.window(agenda.today, settings.firstDay)
-    var jumpYear by rememberSaveable { mutableStateOf(false) }
     var locateToday by rememberSaveable { mutableStateOf(false) }
-    // Keep the heading and the grid on the same period while the next query runs.
-    var previous by remember { mutableStateOf<CalendarFrame?>(null) }
-    val ready = selection.mode == CalendarMode.YEAR || agenda.calendarDates == dates
-    val frame = if (ready) CalendarFrame(selection.mode, day, agenda, settings) else previous
-    if (ready) SideEffect { previous = frame }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val firstDay = settings.firstDay
+    fun index(date: LocalDate) = date.periodIndex(mode, firstDay)
+    val selected = index(day)
+    val scope = rememberCoroutineScope()
     Column(modifier) {
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 12.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (mode in CalendarMode.entries) {
-                    FilterChip(selection.mode == mode, {
-                        locateToday = false
-                        actions.setCalendar(mode, day)
-                    }, label = { Text(mode.label) })
-                }
-                TextButton(onClick = {
-                    locateToday = selection.mode == CalendarMode.WEEK
-                    actions.setCalendar(day = null)
-                }) { Text("今天") }
-            }
-            val displayedDay = frame?.day ?: day
-            val heading = when (frame?.mode ?: selection.mode) {
-                CalendarMode.WEEK -> checkNotNull(frame?.agenda?.calendarDates ?: dates).weekLabel(agenda.today.year)
-                CalendarMode.MONTH -> "${displayedDay.year}年${displayedDay.month.ordinal + 1}月"
-                CalendarMode.YEAR -> "${displayedDay.year}年"
-            }
-            val period = selection.mode.label
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
+        FlowRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (option in CalendarMode.entries) {
+                FilterChip(mode == option, {
                     locateToday = false
-                    actions.moveCalendar(-1)
-                }) { Text("上$period") }
-                if (selection.mode == CalendarMode.YEAR) {
-                    TextButton(onClick = { jumpYear = true }, modifier = Modifier.weight(1f)) {
-                        Text(heading, style = MaterialTheme.typography.titleLarge)
-                    }
-                } else {
-                    Text(heading, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                TextButton(onClick = {
-                    locateToday = false
-                    actions.moveCalendar(1)
-                }) { Text("下$period") }
+                    actions.setCalendar(option, day)
+                }, label = { Text(option.label) })
             }
+            TextButton(onClick = {
+                locateToday = mode == CalendarMode.WEEK
+                actions.setCalendar(day = null)
+            }) { Text("今天") }
         }
-        HorizontalDivider()
-        if (frame == null) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+        key(mode, firstDay) {
+            val last = remember(mode, firstDay) { index(LocalDate(9999, 12, 31)) }
+            val pager = rememberPagerState(selected) { last + 1 }
+            // Finish external jumps before observing gestures. Read motion and page in
+            // the same snapshot so a fling ending cannot lose its final selection.
+            LaunchedEffect(pager, day) {
+                if (pager.settledPage != selected) pager.scrollToPage(selected)
+                snapshotFlow { if (pager.isScrollInProgress) null else pager.currentPage }.collect { page ->
+                    if (page != null && page != selected) {
+                        locateToday = false
+                        actions.setCalendar(day = day.shiftPeriod(mode, page - selected)
+                            .coerceIn(LocalDate(1, 1, 1), LocalDate(9999, 12, 31)))
+                    }
+                }
             }
-        } else AnimatedContent(
-            targetState = frame,
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentKey = { it.mode to it.start },
-            transitionSpec = {
-                if (targetState.mode == initialState.mode) {
-                    horizontalMotion(targetState.start > initialState.start, slidePx).using(null)
-                } else {
-                    (fadeIn(tween(CONTENT_MS)) + scaleIn(tween(CONTENT_MS), initialScale = 0.96f)) togetherWith
-                        fadeOut(tween(FADE_MS))
+            // In week mode only the controls above the grid drive the pager.
+            val weekSwipe = if (mode == CalendarMode.WEEK) Modifier.scrollable(
+                state = pager,
+                orientation = Orientation.Horizontal,
+                reverseDirection = LocalLayoutDirection.current == LayoutDirection.Ltr,
+                flingBehavior = PagerDefaults.flingBehavior(pager),
+            ) else Modifier
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                userScrollEnabled = mode != CalendarMode.WEEK,
+            ) { page ->
+                // Keep the entry edge even if event data arrives after the pager settles.
+                val entryDirection = remember(page) { page.compareTo(selected) }
+                val date = day.shiftPeriod(mode, page - selected)
+                    .coerceIn(LocalDate(1, 1, 1), LocalDate(9999, 12, 31))
+                val dates = CalendarSelection(date, mode).window(agenda.today, firstDay)
+                val events = when (dates) {
+                    null -> emptyList()
+                    agenda.calendarDates -> agenda.calendarEvents
+                    else -> actions.cachedEvents(dates)
                 }
-            },
-        ) { shown ->
-            val active = ready && shown.mode == frame.mode && shown.start == frame.start
-            if (shown.mode == CalendarMode.WEEK) {
-                WeekTimeline(
-                    shown.agenda, checkNotNull(shown.agenda.calendarDates), shown.settings,
-                    Modifier.fillMaxSize(), openEvent, openSettings,
-                    locateToday = active && locateToday, onTodayLocated = { locateToday = false },
-                )
-            } else {
-                val eventsByDay = remember(shown.mode, shown.start, shown.agenda.zone, shown.agenda.calendarEvents) {
-                    if (shown.mode == CalendarMode.YEAR || shown.agenda.calendarEvents.isEmpty()) emptyMap()
-                    else checkNotNull(shown.agenda.calendarDates).associateWith { shown.agenda.eventsOn(it) }
+                fun move(delta: Int) {
+                    scope.launch { pager.animateScrollToPage((pager.targetPage + delta).coerceIn(0, last)) }
                 }
-                val selectDay = remember(actions, active) {
-                    { date: LocalDate -> if (active) actions.setCalendar(day = date) }
-                }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-                    if (shown.mode == CalendarMode.YEAR) {
-                        item {
-                            val today = shown.agenda.today
-                            MonthTiles(shown.day.month.ordinal + 1,
-                                (today.month.ordinal + 1).takeIf { today.year == shown.day.year }) { month ->
-                                if (active) actions.setCalendar(CalendarMode.MONTH, LocalDate(shown.day.year, month, 1))
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().then(weekSwipe).background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { move(-1) }, enabled = page > 0) { Text("上${mode.label}") }
+                        TextButton(onClick = { choosing = true }, modifier = Modifier.weight(1f)) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                val heading = when (mode) {
+                                    CalendarMode.WEEK -> {
+                                        val start = checkNotNull(dates).start
+                                        val number = remember(start) { weekStarts(start.weekYear, firstDay).indexOf(start) + 1 }
+                                        "${start.weekYear}年 第${number}周"
+                                    }
+                                    CalendarMode.MONTH -> "${date.year}年${date.month.ordinal + 1}月"
+                                    CalendarMode.YEAR -> "${date.year}年"
+                                }
+                                Text("$heading ▾", style = MaterialTheme.typography.titleMedium)
+                                if (mode == CalendarMode.WEEK) Text(checkNotNull(dates).weekLabel(),
+                                    style = MaterialTheme.typography.labelMedium)
                             }
                         }
+                        TextButton(onClick = { move(1) }, enabled = page < last) { Text("下${mode.label}") }
+                    }
+                    HorizontalDivider()
+                    if (events == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    } else if (mode == CalendarMode.WEEK) {
+                        WeekTimeline(agenda.copy(calendarDates = dates, calendarEvents = events), checkNotNull(dates),
+                            settings, Modifier.fillMaxSize(), openEvent, openSettings, entryDirection, weekSwipe,
+                            locateToday && agenda.today in dates, { locateToday = false })
                     } else {
-                        item {
-                            Box(Modifier.padding(bottom = 12.dp)) {
-                                MonthGrid(shown.day, shown.agenda.today, eventsByDay, selectDay)
+                        val shown = agenda.copy(calendarDates = dates, calendarEvents = events)
+                        val byDay = remember(dates, events, agenda.zone) {
+                            dates?.associateWith { shown.eventsOn(it) }.orEmpty()
+                        }
+                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                            if (mode == CalendarMode.YEAR) item {
+                                MonthTiles(date.month.ordinal + 1,
+                                    (agenda.today.month.ordinal + 1).takeIf { date.year == agenda.today.year }) {
+                                    actions.setCalendar(CalendarMode.MONTH, LocalDate(date.year, it, 1))
+                                }
+                            } else {
+                                item {
+                                    Box(Modifier.padding(bottom = 12.dp)) {
+                                        MonthGrid(date, agenda.today, byDay) { actions.setCalendar(day = it) }
+                                    }
+                                }
+                                agendaDay(shown, date, byDay[date].orEmpty(), openEvent)
                             }
                         }
-                        agendaDay(shown.agenda, shown.day, eventsByDay[shown.day].orEmpty(), openEvent)
                     }
                 }
             }
         }
     }
-    if (jumpYear) CalendarJumpForm(day, chooseMonth = false, close = { jumpYear = false }) { year, _ ->
-        actions.setCalendar(day = day.inCalendarYear(year))
-        jumpYear = false
+    if (choosing) {
+        val close = { choosing = false }
+        if (mode == CalendarMode.YEAR) CalendarJumpForm(day, false, close) { year, _ ->
+            actions.setCalendar(day = day.inCalendarYear(year))
+            close()
+        } else PeriodSheet(mode, day, agenda.today, settings, close) {
+            locateToday = it == null && mode == CalendarMode.WEEK
+            actions.setCalendar(day = it)
+            close()
+        }
     }
 }
 
-private fun LocalDateRange.weekLabel(currentYear: Int): String {
-    val from = start
-    val to = endInclusive
-    fun LocalDate.monthDay() = "${month.ordinal + 1}月${day}日"
-    return when {
-        from.year != to.year -> "${from.shortLabel()}–${to.shortLabel()}"
-        from.year != currentYear -> "${from.year}年 ${from.monthDay()}–${to.monthDay()}"
-        from.month == to.month -> "${from.month.ordinal + 1}月${from.day}–${to.day}日"
-        else -> "${from.monthDay()}–${to.monthDay()}"
+private fun LocalDateRange.weekLabel(): String {
+    fun LocalDate.label() = "${month.ordinal + 1}月${day}日"
+    return "${start.label()} – ${endInclusive.label()}"
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PeriodSheet(mode: CalendarMode, day: LocalDate, today: LocalDate, settings: CalendarSettings,
+    close: () -> Unit, select: (LocalDate?) -> Unit,
+) {
+    val weekly = mode == CalendarMode.WEEK
+    val selected = weekWindow(day, settings.firstDay).start
+    val initialYear = if (weekly) selected.weekYear else day.year
+    val years = rememberPagerState(initialYear.coerceIn(1, 9999) - 1) { 9999 }
+    val scope = rememberCoroutineScope()
+    fun moveYear(delta: Int) {
+        scope.launch { years.animateScrollToPage((years.targetPage + delta).coerceIn(0, 9998)) }
+    }
+    ModalBottomSheet(onDismissRequest = close, sheetState = androidx.compose.material3.rememberBottomSheetState(
+        initialValue = androidx.compose.material3.SheetValue.Hidden,
+        enabledValues = setOf(androidx.compose.material3.SheetValue.Hidden, androidx.compose.material3.SheetValue.Expanded))) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            Text(if (weekly) "选择周次" else "选择月份", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                TextButton({ moveYear(-1) }, enabled = years.currentPage > 0) { Text("上一年") }
+                Text("${years.currentPage + 1}年", style = MaterialTheme.typography.titleMedium)
+                TextButton({ moveYear(1) }, enabled = years.currentPage < 9998) { Text("下一年") }
+            }
+            HorizontalPager(years, Modifier.fillMaxWidth().weight(1f, fill = false)) { page ->
+                val year = page + 1
+                if (weekly) {
+                    val weeks = remember(year, settings.firstDay) { weekStarts(year, settings.firstDay) }
+                    val current = weekWindow(today, settings.firstDay).start
+                    val list = rememberLazyListState((weeks.indexOf(selected) - 2).coerceAtLeast(0))
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 340.dp),
+                        state = list,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(weeks.size) { i ->
+                            val start = weeks[i]
+                            val dates = weekWindow(start, settings.firstDay)
+                            Surface(selected = start == selected,
+                                onClick = { select(start.coerceAtLeast(LocalDate(1, 1, 1))) },
+                                color = when (start) {
+                                    selected -> MaterialTheme.colorScheme.primaryContainer
+                                    current -> MaterialTheme.colorScheme.secondaryContainer
+                                    else -> androidx.compose.ui.graphics.Color.Transparent
+                                }, shape = MaterialTheme.shapes.medium) {
+                                Row(Modifier.fillMaxWidth().padding(14.dp), Arrangement.SpaceBetween) {
+                                    Text("第${i + 1}周" + if (start == current) " · 本周" else "")
+                                    Text(dates.weekLabel())
+                                }
+                            }
+                        }
+                    }
+                } else LazyColumn(Modifier.fillMaxWidth()) {
+                    item {
+                        MonthTiles(if (year == day.year) day.month.ordinal + 1 else 0,
+                            (today.month.ordinal + 1).takeIf { year == today.year }) {
+                            select(day.inCalendarMonth(year, it))
+                        }
+                    }
+                }
+            }
+            TextButton({ select(null) }, Modifier.align(Alignment.CenterHorizontally)) {
+                Text(if (weekly) "返回本周" else "返回本月")
+            }
+        }
     }
 }
 

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -55,29 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-
-@Composable
-internal fun IntegerStepper(label: String, value: String, range: LongRange, update: (String) -> Unit) {
-    val number = value.toLongOrNull()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(
-            onClick = { if (number != null) update((number - 1).toString()) },
-            enabled = number != null && number in range && number > range.first,
-            modifier = Modifier.semantics { contentDescription = "减少$label" },
-        ) { Text("−") }
-        OutlinedTextField(
-            value, { input -> if (input.all { it in '0'..'9' }) update(input) },
-            modifier = Modifier.weight(1f),
-            label = { Text(label) }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        )
-        TextButton(
-            onClick = { update((number?.takeIf { it in range }?.plus(1) ?: range.first).toString()) },
-            enabled = number == null || number < range.last,
-            modifier = Modifier.semantics { contentDescription = "增加$label" },
-        ) { Text("+") }
-    }
-}
 
 private const val WHEEL_WINDOW = 10_001
 private const val WHEEL_CYCLES = 101
@@ -164,6 +141,7 @@ internal fun NumberWheel(
     title: String,
     state: NumberWheelState,
     modifier: Modifier = Modifier,
+    selectionShape: Shape = MaterialTheme.shapes.medium,
     label: (Int) -> String = Int::toString,
 ) {
     val scope = rememberCoroutineScope()
@@ -178,7 +156,7 @@ internal fun NumberWheel(
         Box(Modifier.fillMaxWidth().height(rowHeight * 3), contentAlignment = Alignment.Center) {
             Surface(
                 modifier = Modifier.fillMaxWidth().height(rowHeight),
-                shape = MaterialTheme.shapes.medium,
+                shape = selectionShape,
                 color = MaterialTheme.colorScheme.secondaryContainer,
             ) {}
             val actions = remember(state, title, scope) {

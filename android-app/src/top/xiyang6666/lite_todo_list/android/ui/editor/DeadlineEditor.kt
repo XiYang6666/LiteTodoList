@@ -25,7 +25,9 @@ import kotlinx.datetime.toLocalDateTime
 import top.xiyang6666.lite_todo_list.android.ui.components.ChoiceDropdown
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorForm
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
-import top.xiyang6666.lite_todo_list.android.ui.components.IntegerStepper
+import top.xiyang6666.lite_todo_list.android.ui.components.DurationField
+import top.xiyang6666.lite_todo_list.android.ui.components.durationLabel
+import top.xiyang6666.lite_todo_list.android.ui.components.DurationInput
 import top.xiyang6666.lite_todo_list.android.ui.components.IntegerWheelField
 import top.xiyang6666.lite_todo_list.android.ui.components.NumberPickerField
 import top.xiyang6666.lite_todo_list.android.ui.components.TimeField
@@ -34,8 +36,6 @@ import top.xiyang6666.lite_todo_list.core.model.DeadlineResolution
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.TodoDeadlinePreview
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
 
@@ -63,7 +63,7 @@ internal data class DeadlineDraft(
 ) {
     fun summary(): String {
         val schedule = when (kind) {
-            DeadlineKind.ELAPSED -> return "发布后 $hours 小时 $minutes 分钟"
+            DeadlineKind.ELAPSED -> return "发布后 ${durationLabel(hours, minutes)}"
             DeadlineKind.AFTER_DAYS -> "发布后第 $offset 天"
             DeadlineKind.IN_WEEK -> "发布后第 $offset 周 · ${weekdayNames[weekday.ordinal]}"
             DeadlineKind.DAY_IN_MONTH -> "发布后第 $offset 月 · $day 日"
@@ -77,13 +77,9 @@ internal data class DeadlineDraft(
 
     fun toRule(): DeadlineRule {
         if (kind == DeadlineKind.ELAPSED) {
-            val elapsedHours = hours.trim().ifEmpty { "0" }.toLongOrNull()
-            val elapsedMinutes = minutes.trim().ifEmpty { "0" }.toIntOrNull()
-            require(elapsedHours != null && elapsedHours >= 0) { "小时数必须是大于或等于 0 的整数" }
-            require(elapsedMinutes != null && elapsedMinutes in 0..59) { "分钟数必须是 0 到 59 的整数" }
-            val duration = elapsedHours.hours + elapsedMinutes.minutes
-            require(duration.isFinite() && duration.isPositive()) { "发布后的截止时长必须大于零且在可计算范围内" }
-            return DeadlineRule.Elapsed(duration)
+            val input = DurationInput(hours, minutes)
+            input.error?.let { throw IllegalArgumentException(it) }
+            return DeadlineRule.Elapsed(checkNotNull(input.duration))
         }
         val amount = offset.trim().toIntOrNull()
         require(amount != null && amount >= 0) { "偏移量必须是大于或等于 0 的整数" }
@@ -159,10 +155,8 @@ internal fun DeadlineFields(draft: DeadlineDraft, update: (DeadlineDraft) -> Uni
         update(draft.copy(kind = it))
     }
     if (draft.kind == DeadlineKind.ELAPSED) {
-        IntegerStepper("小时", draft.hours, 0L..Long.MAX_VALUE) { update(draft.copy(hours = it)) }
-        val minutes = draft.minutes.toIntOrNull()?.coerceIn(0, 59) ?: 0
-        NumberPickerField("分钟", minutes, 0..59, cyclic = true) {
-            update(draft.copy(minutes = it.toString()))
+        DurationField(draft.hours, draft.minutes) { hours, minutes ->
+            update(draft.copy(hours = hours, minutes = minutes))
         }
         return
     }

@@ -7,7 +7,8 @@ import top.xiyang6666.lite_todo_list.android.agenda.HomeFilters
 import top.xiyang6666.lite_todo_list.android.agenda.HomeRange
 import top.xiyang6666.lite_todo_list.android.agenda.RangeOption
 import top.xiyang6666.lite_todo_list.android.agenda.agenda
-import top.xiyang6666.lite_todo_list.android.ui.calendar.nowHint
+import top.xiyang6666.lite_todo_list.android.ui.calendar.nowIndicators
+import top.xiyang6666.lite_todo_list.android.ui.calendar.AxisIndicators
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
@@ -102,21 +103,37 @@ class WeekScheduleTest {
     }
 
     @Test
-    fun nowHintDistinguishesTheTimeRangeFromTheScrollViewport() {
+    fun dateAndTimeIndicatorsAreIndependent() {
         val axis = range("08:00", "20:00")
-        fun hint(time: String, y: Int, hasToday: Boolean = true, todayVisible: Boolean = true) =
-            axis.nowHint(parseDayTime(time), hasToday, todayVisible, y, scrollY = 100, viewportHeight = 200)
+        fun arrows(index: Int, y: Int, time: String = "10:24") =
+            axis.nowIndicators(parseDayTime(time), index, 100, 100, 200, y, 100, 200)
+        for ((index, date) in listOf("←", "", "", "→").withIndex()) {
+            assertEquals(AxisIndicators(date, "↑"), arrows(index, 99))
+            assertEquals(AxisIndicators(date), arrows(index, 100))
+            assertEquals(AxisIndicators(date), arrows(index, 299))
+            assertEquals(AxisIndicators(date, "↓"), arrows(index, 300))
+        }
+        assertEquals(AxisIndicators(), arrows(-1, 150))
+        assertEquals("↑", arrows(1, 150, "06:40").time)
+        assertEquals("↓", arrows(1, 150, "21:30").time)
+    }
 
-        assertEquals("现在 06:40 · 早于显示时段", hint("06:40", 0))
-        assertEquals("现在 21:30 · 晚于显示时段", hint("21:30", 600))
-        assertEquals("↑ 现在 08:00", hint("08:00", 0))
-        assertEquals("↓ 现在 20:00", hint("20:00", 599))
-        assertEquals("↑ 现在 10:24", hint("10:24", 99))
-        assertEquals("↓ 现在 10:24", hint("10:24", 300))
-        assertEquals(null, hint("10:24", 100))
-        assertEquals(null, hint("10:24", 299))
-        assertEquals("现在 10:24 · 今天列未显示", hint("10:24", 150, todayVisible = false))
-        assertEquals(null, hint("06:40", 0, hasToday = false))
+    @Test
+    fun weekYearsAndPeriodNavigation() {
+        val monday = DayOfWeek.MONDAY
+        assertEquals(53, weekStarts(2026, monday).size)
+        assertEquals(52, weekStarts(2027, monday).size)
+        assertEquals(LocalDate(2025, 12, 29), weekStarts(2026, monday).first())
+        assertEquals(LocalDate(2026, 1, 4), weekStarts(2026, DayOfWeek.SUNDAY).first())
+        assertEquals(2026, weekWindow(LocalDate(2027, 1, 1), monday).start.weekYear)
+        assertEquals(LocalDate(2024, 2, 29), LocalDate(2025, 1, 31).inCalendarMonth(2024, 2))
+        for (mode in CalendarMode.entries) for (first in DayOfWeek.entries) {
+            val day = LocalDate(2026, 12, 31)
+            for (delta in listOf(-12, -1, 1, 12)) {
+                assertEquals(day.periodIndex(mode, first) + delta,
+                    day.shiftPeriod(mode, delta).periodIndex(mode, first))
+            }
+        }
     }
 
     @Test

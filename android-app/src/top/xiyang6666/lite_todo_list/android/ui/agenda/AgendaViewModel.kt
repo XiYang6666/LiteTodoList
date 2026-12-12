@@ -16,10 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.plus
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
 import top.xiyang6666.lite_todo_list.android.agenda.HomeFilters
 import top.xiyang6666.lite_todo_list.android.agenda.agenda
@@ -125,17 +123,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun moveCalendar(delta: Int) {
-        @Suppress("DestructuringDeclaration")
-        val snapshot = state.value
-        val day = snapshot.calendar.day ?: snapshot.agenda?.today ?: return
-        val next = when (snapshot.calendar.mode) {
-            CalendarMode.WEEK -> day.plus(delta * 7, DateTimeUnit.DAY)
-            CalendarMode.MONTH -> day.plus(delta, DateTimeUnit.MONTH)
-            CalendarMode.YEAR -> day.plus(delta, DateTimeUnit.YEAR)
-        }
-        setCalendar(day = next)
-    }
+    fun cachedEvents(dates: kotlinx.datetime.LocalDateRange) = periods?.cached(dates)
 
     fun setHomeFilters(filters: HomeFilters) {
         repository.saveHomeFilters(filters)
@@ -164,7 +152,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
                 periods = CalendarPeriods(agenda)
                 mutableState.update { it.copy(agenda = agenda, conflicts = conflicts, loading = false) }
                 // Navigation can change while the background refresh is reading the store.
-                if (state.value.calendar != snapshot.calendar) updatePeriod(state.value.calendar)
+                updatePeriod(state.value.calendar)
             } catch (error: Exception) {
                 displayError(error, "无法读取日程")
             }

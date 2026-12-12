@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.*
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CalendarJumpForm(initial: LocalDate, chooseMonth: Boolean, close: () -> Unit, select: (Int, Int) -> Unit) {
     val wheel = rememberNumberWheelState(1..9999, initial.year)
@@ -32,35 +36,39 @@ internal fun CalendarJumpForm(initial: LocalDate, chooseMonth: Boolean, close: (
     var input by rememberSaveable { mutableStateOf("") }
     var month by rememberSaveable { mutableIntStateOf(initial.month.ordinal + 1) }
     val typedYear = input.toIntOrNull()?.takeIf { it in 1..9999 }
-    EditorForm(
-        title = if (chooseMonth) "选择年月" else "选择年份",
-        primaryLabel = "确定", scroll = rememberScrollState(), close = close, backLabel = "取消",
-        enabled = if (!keyboard) !wheel.moving else typedYear != null,
-        submit = {
-            if (!keyboard) select(wheel.value, month)
-            else typedYear?.let { select(it, month) }
-        },
-    ) {
-        InputMode(keyboard, wheel) { typing ->
-            if (!typing) {
-                NumberWheel("年份", wheel) { it.toString().padStart(4, '0') }
-            } else {
-                NumberInput("输入年份", input, typedYear == null) { input = it }
-                EditorError("请输入 0001 至 9999 之间的年份".takeIf { typedYear == null })
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
+            Text(if (chooseMonth) "选择年月" else "选择年份", style = MaterialTheme.typography.titleLarge)
+            InputMode(keyboard, wheel) { typing ->
+                if (!typing) {
+                    NumberWheel("年份", wheel) { it.toString().padStart(4, '0') }
+                } else {
+                    NumberInput("输入年份", input, typedYear == null) { input = it }
+                    EditorError("请输入 0001 至 9999 之间的年份".takeIf { typedYear == null })
+                }
             }
-        }
-        TextButton(onClick = {
-            if (!keyboard) {
-                input = wheel.value.toString()
-                keyboard = true
-            } else {
-                typedYear?.let(wheel::jumpTo)
-                keyboard = false
+            TextButton(onClick = {
+                if (!keyboard) {
+                    input = wheel.value.toString()
+                    keyboard = true
+                } else {
+                    typedYear?.let(wheel::jumpTo)
+                    keyboard = false
+                }
+            }) { Text(if (!keyboard) "直接跳转" else "使用滚轮") }
+            if (chooseMonth) {
+                EditorSection("月份", divider = true)
+                MonthTiles(month, null) { month = it }
             }
-        }) { Text(if (!keyboard) "直接跳转" else "使用滚轮") }
-        if (chooseMonth) {
-            EditorSection("月份", divider = true)
-            MonthTiles(month, null) { month = it }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
+                TextButton(onClick = close) { Text("取消") }
+                Button(enabled = if (keyboard) typedYear != null else !wheel.moving, onClick = {
+                    if (keyboard) typedYear?.let { select(it, month) } else select(wheel.value, month)
+                }) { Text("确定") }
+            }
         }
     }
 }

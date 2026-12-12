@@ -38,3 +38,30 @@ internal fun LocalDate.inCalendarYear(year: Int): LocalDate {
     val monthNumber = month.ordinal + 1
     return LocalDate(year, monthNumber, day.coerceAtMost(YearMonth.of(year, monthNumber).lengthOfMonth()))
 }
+
+internal fun LocalDate.inCalendarMonth(year: Int, month: Int) =
+    LocalDate(year, month, day.coerceAtMost(YearMonth.of(year, month).lengthOfMonth()))
+
+// The fourth day determines the week-year, even with a custom start of week.
+internal fun weekStarts(year: Int, firstDay: DayOfWeek): List<LocalDate> {
+    val first = weekWindow(LocalDate(year, 1, 4), firstDay).start
+    val end = weekWindow(LocalDate(year + 1, 1, 4), firstDay).start
+    return List((end.toEpochDays() - first.toEpochDays()).toInt() / 7) {
+        first.plus(it * 7, DateTimeUnit.DAY)
+    }
+}
+
+internal val LocalDate.weekYear: Int get() = plus(3, DateTimeUnit.DAY).year
+
+internal fun LocalDate.periodIndex(mode: CalendarMode, firstDay: DayOfWeek): Int = when (mode) {
+    CalendarMode.WEEK -> ((weekWindow(this, firstDay).start.toEpochDays() -
+        weekWindow(LocalDate(1, 1, 1), firstDay).start.toEpochDays()) / 7).toInt()
+    CalendarMode.MONTH -> (year - 1) * 12 + month.ordinal
+    CalendarMode.YEAR -> year - 1
+}
+
+internal fun LocalDate.shiftPeriod(mode: CalendarMode, delta: Int): LocalDate = when (mode) {
+    CalendarMode.WEEK -> plus(delta * 7, DateTimeUnit.DAY)
+    CalendarMode.MONTH -> plus(delta, DateTimeUnit.MONTH)
+    CalendarMode.YEAR -> plus(delta, DateTimeUnit.YEAR)
+}

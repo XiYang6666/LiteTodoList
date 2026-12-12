@@ -217,8 +217,8 @@ internal fun TimeSelectionForm(
                     EditorError("请输入有效的时刻，例如 09:30".takeIf { invalid })
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NumberWheel("小时", hours, Modifier.weight(1f), ::clockDigits)
-                        NumberWheel("分钟", minutes, Modifier.weight(1f), ::clockDigits)
+                        NumberWheel("小时", hours, Modifier.weight(1f), label = ::clockDigits)
+                        NumberWheel("分钟", minutes, Modifier.weight(1f), label = ::clockDigits)
                     }
                 }
             }

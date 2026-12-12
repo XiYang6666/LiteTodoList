@@ -20,6 +20,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,6 +68,7 @@ private enum class TodoView(val title: String) { OVERDUE("逾期待办"), TRASH(
 @Composable
 private fun AgendaTopBar(
     page: Page,
+    modifier: Modifier,
     todoView: TodoView?,
     state: AgendaUiState,
     onBack: () -> Unit,
@@ -72,6 +78,7 @@ private fun AgendaTopBar(
 ) {
     val agenda = state.agenda
     TopAppBar(
+        modifier = modifier,
         title = {
             Crossfade(todoView?.title ?: page.title, animationSpec = tween(FADE_MS)) { Text(it) }
         },
@@ -118,10 +125,13 @@ private fun AgendaNavigation(selected: Page, select: (Page) -> Unit) {
 @Composable
 private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
     var expanded by rememberSaveable(page) { mutableStateOf(false) }
-    AnimatedVisibility(visible, enter = fadeIn(tween(FIELD_MS)), exit = fadeOut(tween(EXIT_MS))) {
+    AnimatedVisibility(visible,
+        enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.8f),
+        exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.8f),
+    ) {
         Box {
             ExtendedFloatingActionButton(onClick = {
-                when (page) {
+                if (visible) when (page) {
                     Page.HOME -> expanded = true
                     Page.TODOS -> open("todo")
                     Page.TEMPLATES -> open("template")
@@ -129,7 +139,13 @@ private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
                     Page.CALENDAR -> Unit
                 }
             }) {
-                Crossfade(page, animationSpec = tween(FADE_MS)) {
+                Text("＋", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.width(8.dp))
+                AnimatedContent(page, transitionSpec = {
+                    (fadeIn(tween(130, 70)) + slideInVertically { it / 4 }) togetherWith
+                        (fadeOut(tween(90)) + slideOutVertically { -it / 4 }) using
+                        SizeTransform { _, _ -> spring(dampingRatio = 0.9f, stiffness = 650f) }
+                }) {
                     Text(when (it) {
                         Page.TODOS -> "新建待办"
                         Page.TEMPLATES -> "新建待办模板"
@@ -157,7 +173,10 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val pageStates = rememberSaveableStateHolder()
-    var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    val pager = rememberPagerState { Page.entries.size }
+    val page = Page.entries[pager.settledPage]
+    val threshold = with(LocalDensity.current) { 56.dp.toPx() }
+    var drag by remember { mutableFloatStateOf(0f) }
     var todoFilter by rememberSaveable { mutableStateOf(TodoFilter.INCOMPLETE) }
     var todoView by rememberSaveable { mutableStateOf<TodoView?>(null) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
@@ -201,18 +220,32 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
     BackHandler(todoView != null && dialog == null) { todoView = null }
     Scaffold(
         topBar = {
-            AgendaTopBar(page, todoView, state, onBack = { todoView = null },
+            AgendaTopBar(page, Modifier.draggable(
+                state = rememberDraggableState { drag += it },
+                orientation = Orientation.Horizontal,
+                enabled = todoView == null && dialog == null,
+                onDragStarted = { drag = 0f },
+                onDragStopped = { velocity ->
+                    val distance = if (kotlin.math.abs(velocity) > threshold * 12) velocity else drag
+                    if (kotlin.math.abs(distance) > threshold) {
+                        val next = pager.settledPage + if (distance < 0) 1 else -1
+                        if (next in Page.entries.indices) pager.animateScrollToPage(next)
+                    }
+                },
+            ), todoView, state, onBack = { todoView = null },
                 onTrash = { todoView = TodoView.TRASH }, sync = { actions.synchronize() }, open = { open(it) })
         },
         bottomBar = {
             AgendaNavigation(if (todoView == null) page else Page.TODOS) {
                 todoView = null
-                page = it
+                scope.launch { pager.animateScrollToPage(it.ordinal) }
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            CreateButton(page, agenda != null && todoView == null && page != Page.CALENDAR) { open(it) }
+            var lastPage by remember { mutableStateOf(Page.HOME) }
+            if (page != Page.CALENDAR) SideEffect { lastPage = page }
+            CreateButton(if (page == Page.CALENDAR) lastPage else page, agenda != null && todoView == null && page != Page.CALENDAR) { open(it) }
         },
     ) { padding ->
         if (agenda == null) {
@@ -220,26 +253,28 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
                 if (state.loading) CircularProgressIndicator() else Text("暂时无法读取日程")
             }
         } else AnimatedContent(
-            targetState = page to todoView,
-            transitionSpec = {
-                val detail = initialState.second != null || targetState.second != null
-                val forward = if (detail) targetState.second != null else targetState.first > initialState.first
-                horizontalMotion(forward, slidePx, detail).using(null)
-            },
-        ) { route ->
-            val destination = route.first
-            val view = route.second
-            pageStates.SaveableStateProvider(view?.name ?: destination.name) pageContent@{
-                if (destination == Page.CALENDAR && view == null) {
-                    CalendarPage(agenda, state.calendar, state.calendarSettings, actions,
-                        Modifier.fillMaxSize().padding(padding), openEvent = { open("eventDetail", it) },
-                        openSettings = { open("calendarSettings") })
-                    return@pageContent
+            targetState = todoView,
+            transitionSpec = { horizontalMotion(targetState != null, slidePx, true).using(null) },
+        ) { view ->
+            pageStates.SaveableStateProvider(view?.name ?: "main") {
+                if (view != null) {
+                    AgendaList(Page.TODOS, view, agenda, padding, todoFilter, { todoFilter = it }, state.homeFilters,
+                        state.syncError, state.conflicts.size, actions, ::open, {})
+                } else HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = page != Page.CALENDAR && dialog == null && todoView == null,
+                ) { index ->
+                    val destination = Page.entries[index]
+                    if (destination == Page.CALENDAR) {
+                        CalendarPage(agenda, state.calendar, state.calendarSettings, actions,
+                            Modifier.fillMaxSize().padding(padding), openEvent = { open("eventDetail", it) },
+                            openSettings = { open("calendarSettings") })
+                    } else AgendaList(
+                        destination, null, agenda, padding, todoFilter, { todoFilter = it }, state.homeFilters,
+                        state.syncError, state.conflicts.size, actions, ::open, { todoView = TodoView.OVERDUE },
+                    )
                 }
-                AgendaList(
-                    destination, view, agenda, padding, todoFilter, { todoFilter = it }, state.homeFilters,
-                    state.syncError, state.conflicts.size, actions, ::open, { todoView = TodoView.OVERDUE },
-                )
             }
         }
     }

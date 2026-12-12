@@ -141,7 +141,9 @@ internal fun LiteTodoListCore.agenda(
 internal class CalendarPeriods(agenda: Agenda) {
     private val events = agenda.eventDefinitions.map { it.meta.id to it.item }
     private val zone = agenda.zone
-    private val periods = mutableMapOf<LocalDateRange, List<CalendarEvent>>()
+    private val periods = androidx.compose.runtime.mutableStateMapOf<LocalDateRange, List<CalendarEvent>>()
+
+    fun cached(dates: LocalDateRange) = periods[dates]
 
     init {
         agenda.calendarDates?.let { periods[it] = agenda.calendarEvents }

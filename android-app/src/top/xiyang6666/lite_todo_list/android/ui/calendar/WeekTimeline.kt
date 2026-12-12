@@ -1,6 +1,14 @@
 package top.xiyang6666.lite_todo_list.android.ui.calendar
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.PathEffect
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +72,8 @@ internal fun WeekTimeline(
     modifier: Modifier,
     openEvent: (String) -> Unit,
     openSettings: () -> Unit,
+    entryDirection: Int,
+    weekSwipe: Modifier,
     locateToday: Boolean,
     onTodayLocated: () -> Unit,
 ) {
@@ -73,27 +83,32 @@ internal fun WeekTimeline(
     val todayIndex = week.days.indexOfFirst { it.date == agenda.today }
     val now = agenda.now.toLocalDateTime(agenda.zone).time.toNanosecondOfDay()
     var allDayDate by rememberSaveable { mutableStateOf<String?>(null) }
-    val axis = week.axis
+    var showFullDay by remember(dates, settings) { mutableStateOf(false) }
+    var revealNow by remember { mutableStateOf(false) }
+    val axis = if (showFullDay) DayTimeRange(0, 24 * NANOS_PER_HOUR) else week.axis
     val colors = MaterialTheme.colorScheme
+    val todayTint = colors.primary.copy(alpha = 0.09f)
     Column(modifier) {
-        TextButton(onClick = openSettings, modifier = Modifier.padding(horizontal = 4.dp)) {
-            val mode = if (settings.automaticTimeRange) "自动时段" else "手动时段"
-            Text("$mode ${dayTimeLabel(axis.start)}–${dayTimeLabel(axis.end)}")
-        }
-        val note = when {
-            week.hasHiddenTime -> "当前时间范围外有事件"
-            week.days.all { it.timed.isEmpty() } -> "本周没有分时事件"
-            else -> null
-        }
-        note?.let {
-            Text(it, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Column(Modifier.fillMaxWidth().then(weekSwipe)) {
+            TextButton(onClick = openSettings, modifier = Modifier.padding(horizontal = 4.dp)) {
+                val mode = if (showFullDay) "临时全天" else if (settings.automaticTimeRange) "自动时段" else "手动时段"
+                Text("$mode ${dayTimeLabel(axis.start)}–${dayTimeLabel(axis.end)}")
+            }
+            val note = when {
+                week.hasHiddenTime && !showFullDay -> "当前时间范围外有事件"
+                week.days.all { it.timed.isEmpty() } -> "本周没有分时事件"
+                else -> null
+            }
+            note?.let {
+                Text(it, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
         }
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val axisWidth = 72.dp
             val viewport = (maxWidth - axisWidth).coerceAtLeast(0.dp)
             val dayWidth = (viewport / 7).coerceAtLeast(116.dp)
-            val headerHeight = 64.dp
+            val headerHeight = 74.dp
             val slots = week.days.maxOf { it.allDay.size }.coerceAtMost(if (maxHeight < 300.dp) 1 else 2)
             val allDayHeight = 36.dp * slots
             val chartHeight = (62.dp * ((axis.end - axis.start).toDouble() / NANOS_PER_HOUR).toFloat())
@@ -109,40 +124,47 @@ internal fun WeekTimeline(
             val heightPx = with(density) { (maxHeight - headerHeight - allDayHeight).roundToPx().coerceAtLeast(0) }
             val visibleDays = (widthPx / dayWidthPx).coerceAtLeast(1)
             val firstDay = (todayIndex - (visibleDays - 1) / 2).coerceAtLeast(0)
-            val initialX = firstDay * dayWidthPx
+            val todayX = firstDay * dayWidthPx
+            val initialX = when {
+                entryDirection < 0 -> (week.days.size * dayWidthPx - widthPx).coerceAtLeast(0)
+                entryDirection > 0 -> 0
+                else -> todayX
+            }
             val initialY = if (todayIndex < 0) 0 else (nowY - heightPx / 3).coerceAtLeast(0)
             val horizontal = rememberScrollState(initialX)
             val vertical = rememberScrollState(initialY)
             val horizontalViewport = horizontal.viewportSize.takeIf { it > 0 } ?: widthPx
             val verticalViewport = vertical.viewportSize.takeIf { it > 0 } ?: heightPx
-            LaunchedEffect(locateToday, todayIndex) {
-                if (locateToday && todayIndex >= 0) {
-                    horizontal.scrollTo(initialX)
-                    vertical.scrollTo(initialY)
-                    onTodayLocated()
+            suspend fun locate() = kotlinx.coroutines.coroutineScope {
+                launch { horizontal.animateScrollTo(todayX) }
+                vertical.animateScrollTo(initialY)
+            }
+            LaunchedEffect(locateToday, revealNow, todayIndex, showFullDay) {
+                if ((locateToday || revealNow) && todayIndex >= 0) {
+                    if (now !in axis.start..axis.end) showFullDay = true
+                    else {
+                        try {
+                            if (locateToday) locate() else vertical.animateScrollTo(initialY)
+                        } finally {
+                            revealNow = false
+                            onTodayLocated()
+                        }
+                    }
                 }
             }
-
-            val nowHint by remember(axis, now, todayIndex, dayWidthPx, nowY, horizontalViewport, verticalViewport) {
+            val scope = rememberCoroutineScope()
+            val indicators by remember(axis, now, todayIndex, dayWidthPx, nowY, horizontalViewport, verticalViewport) {
                 derivedStateOf {
-                    val todayLeft = todayIndex * dayWidthPx
-                    val todayVisible = todayLeft < horizontal.value + horizontalViewport &&
-                        todayLeft + dayWidthPx > horizontal.value
-                    axis.nowHint(now, todayIndex >= 0, todayVisible, nowY, vertical.value, verticalViewport)
+                    axis.nowIndicators(now, todayIndex, dayWidthPx, horizontal.value, horizontalViewport,
+                        nowY, vertical.value, verticalViewport)
                 }
             }
-            Column(Modifier.fillMaxSize()) {
-                nowHint?.let { hint ->
-                    Text(
-                        hint,
-                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.primary,
-                    )
-                }
+            val edge = remember(scope, horizontalViewport) { WeekScrollConnection(scope, horizontalViewport) }
+            val days = Modifier.weekStretch(edge).horizontalScroll(horizontal, overscrollEffect = null)
+            Column(Modifier.fillMaxSize().nestedScroll(edge)) {
                 Row(Modifier.fillMaxWidth().height(headerHeight)) {
                     Box(Modifier.width(axisWidth))
-                    Row(Modifier.weight(1f).horizontalScroll(horizontal)) {
+                    Row(Modifier.weight(1f).then(days)) {
                         for (day in week.days) {
                             val today = day.date == agenda.today
                             Surface(
@@ -151,7 +173,7 @@ internal fun WeekTimeline(
                                 },
                                 color = if (today) colors.primaryContainer else colors.surface,
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                                Column(Modifier.padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center) {
                                     Text(weekdays[day.date.dayOfWeek.ordinal], style = MaterialTheme.typography.labelLarge)
                                     Text("${day.date.month.ordinal + 1}/${day.date.day}",
@@ -166,9 +188,10 @@ internal fun WeekTimeline(
                     Box(Modifier.width(axisWidth).height(allDayHeight), contentAlignment = Alignment.Center) {
                         Text("全天", style = MaterialTheme.typography.labelMedium)
                     }
-                    Row(Modifier.weight(1f).horizontalScroll(horizontal)) {
+                    Row(Modifier.weight(1f).then(days)) {
                         for (day in week.days) {
-                            Column(Modifier.width(dayWidth).height(allDayHeight)) {
+                            Column(Modifier.width(dayWidth).height(allDayHeight)
+                                .then(if (day.date == agenda.today) Modifier.background(todayTint) else Modifier)) {
                                 val visible = if (day.allDay.size <= slots) day.allDay.size else slots - 1
                                 for (event in day.allDay.take(visible)) {
                                     AllDayTile(event.title) { openEvent(event.eventId.toString()) }
@@ -189,10 +212,53 @@ internal fun WeekTimeline(
                         axis, ticks, chartHeight, axisWidth,
                         now.takeIf { todayIndex >= 0 && it in axis.start..axis.end },
                     )
-                    Row(Modifier.weight(1f).horizontalScroll(horizontal)) {
+                    val dash = remember(density) {
+                        with(density) { PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) }
+                    }
+                    // Draw once in week coordinates so dashes keep their phase across column seams.
+                    Row(Modifier.weight(1f).then(days).drawWithContent {
+                        drawContent()
+                        if (todayIndex >= 0 && now in axis.start..axis.end) {
+                            val stroke = 1.dp.toPx()
+                            val y = axis.position(now, chartHeight).toPx().coerceIn(stroke / 2, size.height - stroke / 2)
+                            drawLine(colors.primary.copy(alpha = 0.65f), Offset(0f, y), Offset(size.width, y),
+                                strokeWidth = stroke, pathEffect = dash)
+                        }
+                    }) {
                         for (day in week.days) {
-                            val today = day.date == agenda.today
-                            WeekDayColumn(day, axis, ticks, chartHeight, dayWidth, now.takeIf { today }, openEvent)
+                            val background = if (day.date == agenda.today) Modifier.background(todayTint) else Modifier
+                            WeekDayColumn(day, axis, ticks, chartHeight, dayWidth, background, openEvent)
+                        }
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().padding(start = axisWidth)) {
+                for (arrow in listOf("←", "→")) {
+                    AxisIndicator(indicators.date == arrow, Modifier.align(
+                        if (arrow == "←") Alignment.TopStart else Alignment.TopEnd),
+                        if (arrow == "←") "← 今天" else "今天 →", "定位到今天所在列") {
+                        scope.launch { horizontal.animateScrollTo(todayX) }
+                    }
+                }
+            }
+            Box(Modifier.fillMaxSize().padding(top = headerHeight + allDayHeight)) {
+                for (arrow in listOf("↑", "↓")) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        indicators.time == arrow,
+                        modifier = Modifier.align(if (arrow == "↑") Alignment.TopStart else Alignment.BottomStart),
+                        enter = fadeIn(), exit = fadeOut(),
+                    ) {
+                        Surface(
+                            modifier = Modifier.width(axisWidth).semantics {
+                                contentDescription = "定位到当前时间 ${shortTime(now)}"
+                            }.clickable {
+                                if (now !in axis.start..axis.end) revealNow = true
+                                else scope.launch { vertical.animateScrollTo(initialY) }
+                            },
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = colors.primary, contentColor = colors.onPrimary,
+                        ) {
+                            TimeLabel(now, arrow)
                         }
                     }
                 }
@@ -227,17 +293,31 @@ private fun AllDayTile(title: String, open: () -> Unit) {
     }
 }
 
+private val timeLabelHeight = 26.dp
+
+@Composable
+private fun TimeLabel(time: Long, arrow: String? = null,
+    color: androidx.compose.ui.graphics.Color = androidx.compose.material3.LocalContentColor.current,
+) {
+    Row(Modifier.fillMaxWidth().height(timeLabelHeight).padding(end = 5.dp),
+        horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        val style = MaterialTheme.typography.labelMedium
+        if (arrow != null) Text(arrow, Modifier.padding(end = 3.dp), style = style)
+        Text(shortTime(time), color = color, style = style.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+    }
+}
+
 @Composable
 private fun WeekTimeAxis(axis: DayTimeRange, ticks: List<Long>, height: Dp, width: Dp, now: Long?) {
     val colors = MaterialTheme.colorScheme
-    val labelHeight = 26.dp
+    val labelHeight = timeLabelHeight
     Box(Modifier.width(width).height(height)) {
         for (tick in ticks) {
             val y = axis.position(tick, height)
             if (now == null || kotlin.math.abs((y - axis.position(now, height)).value) > labelHeight.value) {
                 Box(Modifier.offset(y = (y - labelHeight / 2).coerceIn(0.dp, height - labelHeight))
-                    .fillMaxWidth().height(labelHeight).padding(end = 5.dp), contentAlignment = Alignment.CenterEnd) {
-                    Text(shortTime(tick), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    .fillMaxWidth()) {
+                    TimeLabel(tick, color = colors.onSurfaceVariant)
                 }
             }
         }
@@ -250,9 +330,7 @@ private fun WeekTimeAxis(axis: DayTimeRange, ticks: List<Long>, height: Dp, widt
                 color = colors.primary,
                 contentColor = colors.onPrimary,
             ) {
-                Box(Modifier.height(labelHeight).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                    Text(shortTime(now), style = MaterialTheme.typography.labelSmall)
-                }
+                TimeLabel(now)
             }
         }
     }
@@ -261,14 +339,13 @@ private fun WeekTimeAxis(axis: DayTimeRange, ticks: List<Long>, height: Dp, widt
 @Composable
 @Suppress("DestructuringDeclaration")
 private fun WeekDayColumn(
-    day: WeekDay, axis: DayTimeRange, ticks: List<Long>, height: Dp, width: Dp, now: Long?,
+    day: WeekDay, axis: DayTimeRange, ticks: List<Long>, height: Dp, width: Dp, modifier: Modifier,
     openEvent: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val lineColor = colors.outlineVariant
-    val nowLine = now?.takeIf { it in axis.start..axis.end }
     val blocks = remember(day, axis) { day.timelineBlocks(axis) }
-    Box(Modifier.width(width).height(height).clipToBounds().drawBehind {
+    Box(modifier.width(width).height(height).clipToBounds().drawBehind {
         drawLine(lineColor, Offset.Zero, Offset(0f, size.height))
         for (tick in ticks) {
             val y = axis.position(tick, height).toPx().coerceAtMost(size.height - 1f)
@@ -319,27 +396,45 @@ private fun WeekDayColumn(
                 }
             }
         }
-        if (nowLine != null) Box(Modifier.fillMaxSize().drawBehind {
-            val y = axis.position(nowLine, height).toPx().coerceIn(1f, size.height - 1f)
-            drawLine(colors.primary, Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
-        })
     }
 }
 
-internal fun DayTimeRange.nowHint(
-    now: Long, hasToday: Boolean, todayVisible: Boolean, nowY: Int, scrollY: Int, viewportHeight: Int,
-): String? {
-    if (!hasToday) return null
-    val label = "现在 ${shortTime(now)}"
-    return when {
-        now < start -> "$label · 早于显示时段"
-        now > end -> "$label · 晚于显示时段"
-        viewportHeight <= 0 -> null
-        nowY < scrollY -> "↑ $label"
-        nowY >= scrollY + viewportHeight -> "↓ $label"
-        !todayVisible -> "$label · 今天列未显示"
-        else -> null
+@Composable
+private fun AxisIndicator(visible: Boolean, modifier: Modifier, label: String, description: String, click: () -> Unit) {
+    androidx.compose.animation.AnimatedVisibility(visible, modifier, fadeIn(), fadeOut()) {
+        val colors = MaterialTheme.colorScheme
+        Surface(shape = MaterialTheme.shapes.small,
+            modifier = Modifier.clickable(onClick = click).semantics { contentDescription = description },
+            color = colors.primary, contentColor = colors.onPrimary) {
+            Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+                Text(label,
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+        }
     }
+}
+
+internal data class AxisIndicators(val date: String = "", val time: String = "")
+
+internal fun DayTimeRange.nowIndicators(
+    now: Long, todayIndex: Int, dayWidth: Int, scrollX: Int, viewportWidth: Int,
+    nowY: Int, scrollY: Int, viewportHeight: Int,
+): AxisIndicators {
+    if (todayIndex < 0) return AxisIndicators()
+    val left = todayIndex * dayWidth - scrollX
+    val date = when {
+        viewportWidth <= 0 -> ""
+        left + dayWidth <= 0 -> "←"
+        left >= viewportWidth -> "→"
+        else -> ""
+    }
+    val time = when {
+        viewportHeight <= 0 -> ""
+        now < start || nowY < scrollY -> "↑"
+        now > end || nowY >= scrollY + viewportHeight -> "↓"
+        else -> ""
+    }
+    return AxisIndicators(date, time)
 }
 
 private fun DayTimeRange.position(time: Long, height: Dp): Dp =
