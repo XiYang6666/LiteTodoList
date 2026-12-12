@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.text.BasicText
@@ -92,24 +93,23 @@ internal class NumberWheelState(
     val range: IntRange,
     val cyclic: Boolean,
     internal val list: LazyListState,
+    val rowHeight: Dp,
+    private val rowPixels: Int,
     private val windowStart: MutableIntState,
 ) {
     val valueCount = minOf(range.last.toLong() - range.first + 1, WHEEL_WINDOW.toLong()).toInt()
     val itemCount = if (cyclic) valueCount * WHEEL_CYCLES else valueCount
     val moving get() = list.isScrollInProgress
     val selectedIndex: Int by derivedStateOf {
-        val layout = list.layoutInfo
-        val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
-        layout.visibleItemsInfo.minByOrNull { abs(it.offset + it.size / 2 - center) }?.index
-            ?: list.firstVisibleItemIndex
+        // One row of content padding puts the first non-padding item at the center.
+        val nearest = list.firstVisibleItemIndex + if (list.firstVisibleItemScrollOffset > rowPixels / 2) 1 else 0
+        nearest.coerceAtMost(itemCount - 1)
     }
     val value get() = valueAt(selectedIndex)
 
     fun progress(index: Int): Float {
-        val layout = list.layoutInfo
-        val item = layout.visibleItemsInfo.firstOrNull { it.index == index } ?: return 0f
-        val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2f
-        return wheelProgress(item.offset + item.size / 2f - center, item.size)
+        val rows = index - list.firstVisibleItemIndex
+        return wheelProgress(rows * rowPixels.toFloat() - list.firstVisibleItemScrollOffset, rowPixels)
     }
 
     fun valueAt(index: Int): Int = wheelValue(windowStart.intValue, valueCount, index, cyclic)
@@ -141,7 +141,12 @@ internal fun rememberNumberWheelState(range: IntRange, initial: Int, cyclic: Boo
     val start = rememberSaveable(range.first, range.last) { mutableIntStateOf(wheelWindowStart(range, value, count)) }
     val firstIndex = if (cyclic) cycleMiddle(count) + value - start.intValue else value - start.intValue
     val list = rememberLazyListState(firstIndex)
-    return remember(range, cyclic, list, start) { NumberWheelState(range, cyclic, list, start) }
+    val density = LocalDensity.current
+    val height = maxOf(48.dp, with(density) { 32.sp.toDp() })
+    val pixels = with(density) { height.roundToPx() }
+    return remember(range, cyclic, list, start, height, pixels) {
+        NumberWheelState(range, cyclic, list, height, pixels, start)
+    }
 }
 
 @Composable
@@ -152,7 +157,7 @@ internal fun NumberWheel(
     label: (Int) -> String = Int::toString,
 ) {
     val scope = rememberCoroutineScope()
-    val rowHeight = maxOf(48.dp, with(LocalDensity.current) { 32.sp.toDp() })
+    val rowHeight = state.rowHeight
     LaunchedEffect(state) {
         snapshotFlow { if (state.moving) null else state.selectedIndex }.collect { index ->
             if (index != null) state.keepScrollable(index)
@@ -166,34 +171,41 @@ internal fun NumberWheel(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.secondaryContainer,
             ) {}
-            val currentIndex = state.selectedIndex
-            val actions = listOf(-1 to "减少", 1 to "增加").mapNotNull { (direction, name) ->
-                val nextIndex = currentIndex + direction
-                if (nextIndex !in 0 until state.itemCount) null
-                else CustomAccessibilityAction("$name$title") {
-                    scope.launch { state.list.animateScrollToItem(nextIndex) }
-                    true
+            val actions = remember(state, title, scope) {
+                listOf(-1 to "减少", 1 to "增加").map { (direction, name) ->
+                    CustomAccessibilityAction("$name$title") {
+                        val next = state.selectedIndex + direction
+                        if (next !in 0 until state.itemCount) false else {
+                            scope.launch { state.list.animateScrollToItem(next) }
+                            true
+                        }
+                    }
                 }
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().height(rowHeight * 3).semantics {
                     contentDescription = title
                     stateDescription = label(state.value)
-                    customActions = actions
+                    customActions = when {
+                        state.itemCount == 1 -> emptyList()
+                        state.selectedIndex == 0 -> actions.takeLast(1)
+                        state.selectedIndex == state.itemCount - 1 -> actions.take(1)
+                        else -> actions
+                    }
                 },
                 state = state.list,
                 contentPadding = PaddingValues(vertical = rowHeight),
                 flingBehavior = rememberSnapFlingBehavior(state.list, SnapPosition.Center),
             ) {
                 items(state.itemCount) { index ->
-                    val centered = index == currentIndex
                     Box(
                         Modifier.fillMaxWidth().height(rowHeight)
-                            .semantics { selected = centered }
+                            .semantics { selected = index == state.selectedIndex }
                             .clickable { scope.launch { state.list.animateScrollToItem(index) } },
                         contentAlignment = Alignment.Center,
                     ) {
                         val colors = MaterialTheme.colorScheme
+                        val muted = colors.onSurfaceVariant.copy(alpha = 0.6f)
                         BasicText(
                             label(state.valueAt(index)),
                             style = MaterialTheme.typography.titleLarge,
@@ -201,10 +213,9 @@ internal fun NumberWheel(
                                 val progress = state.progress(index)
                                 scaleX = 0.76f + 0.24f * progress
                                 scaleY = scaleX
-                                alpha = 0.6f + 0.4f * progress
                             },
                             color = {
-                                lerp(colors.onSurfaceVariant, colors.onSecondaryContainer, state.progress(index))
+                                lerp(muted, colors.onSecondaryContainer, state.progress(index))
                             },
                         )
                     }
