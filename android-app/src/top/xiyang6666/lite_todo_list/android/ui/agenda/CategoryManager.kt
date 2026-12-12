@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import top.xiyang6666.lite_todo_list.android.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import top.xiyang6666.lite_todo_list.android.ui.components.MenuAction
 import top.xiyang6666.lite_todo_list.android.ui.components.MoreMenu
+import top.xiyang6666.lite_todo_list.android.ui.components.ActionLabel
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 
@@ -68,7 +70,7 @@ internal fun CategoryManager(actions: AgendaViewModel, close: () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(title = { Text("管理分类") },
             navigationIcon = { TextButton(close) { Text("返回") } },
-            actions = { TextButton({ editing = "" }) { Text("＋ 新建") } })
+            actions = { TextButton({ editing = "" }) { ActionLabel(R.drawable.ic_add, "新建") } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(scroll)) {
             if (ids.isEmpty()) EmptyLine("还没有分类，点击右上角新建")

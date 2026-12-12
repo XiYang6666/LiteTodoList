@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.R
 import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
 import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
 import top.xiyang6666.lite_todo_list.core.model.*
@@ -41,6 +42,7 @@ import top.xiyang6666.lite_todo_list.android.ui.components.EditorBlock
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorError
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorForm
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
+import top.xiyang6666.lite_todo_list.android.ui.components.ActionLabel
 import top.xiyang6666.lite_todo_list.android.ui.components.MenuAction
 import top.xiyang6666.lite_todo_list.android.ui.components.MoreMenu
 import top.xiyang6666.lite_todo_list.android.ui.components.RuleCard
@@ -76,8 +78,8 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) ->
 @Composable
 internal fun EventMenu(id: String, open: (String, String?) -> Unit) {
     MoreMenu { close ->
-        MenuAction("编辑", close) { open("event", id) }
-        MenuAction("删除", close, destructive = true) { open("deleteEvent", id) }
+        MenuAction("编辑", close, icon = R.drawable.ic_edit) { open("event", id) }
+        MenuAction("删除", close, destructive = true, icon = R.drawable.ic_delete_outline) { open("deleteEvent", id) }
     }
 }
 
@@ -166,9 +168,9 @@ internal fun EventEditor(
                 }) { EventRuleSummary(rule, agenda.resolver) }
             }
             FlowRow {
-                TextButton(onClick = { editing = rules.size }) { Text("添加事件规则") }
+                TextButton(onClick = { editing = rules.size }) { ActionLabel(R.drawable.ic_add, "添加事件规则") }
                 if (agenda.eventDefinitions.isNotEmpty()) {
-                    TextButton({ copying = true }) { Text("从已有事件复制") }
+                    TextButton({ copying = true }) { ActionLabel(R.drawable.ic_content_copy, "从已有事件复制") }
                 }
             }
             EditorError("请至少添加一条事件规则".takeIf { errorField == "rules" })

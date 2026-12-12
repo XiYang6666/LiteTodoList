@@ -1,6 +1,13 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -21,15 +28,26 @@ internal fun MoreMenu(label: String = "更多操作", content: @Composable (() -
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = label }) {
-            Text("⋮", style = MaterialTheme.typography.titleLarge)
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = null)
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) { content { expanded = false } }
     }
 }
 
 @Composable
-internal fun MenuAction(label: String, close: () -> Unit, destructive: Boolean = false, action: () -> Unit) {
+internal fun ActionLabel(icon: Int, label: String) {
+    Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(6.dp))
+    Text(label)
+}
+
+@Composable
+internal fun MenuAction(
+    label: String, close: () -> Unit, destructive: Boolean = false, icon: Int? = null, action: () -> Unit,
+) {
     DropdownMenuItem(text = { Text(label) }, onClick = { close(); action() },
-        colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error)
+        leadingIcon = icon?.let { { Icon(painterResource(it), contentDescription = null) } },
+        colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error,
+            leadingIconColor = MaterialTheme.colorScheme.error)
         else MenuDefaults.itemColors())
 }

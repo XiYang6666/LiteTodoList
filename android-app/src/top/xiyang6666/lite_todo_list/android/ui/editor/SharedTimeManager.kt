@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,7 +42,7 @@ internal fun SharedTimeManager(agenda: Agenda, actions: AgendaViewModel, close: 
     val records = agenda.resolver.library.entries.filter {
         it.value.kind == kind && it.value.name.contains(query.trim(), true)
     }.sortedBy { it.value.name }
-    EditorForm("共享时间", "＋ 新建", rememberScrollState(), close, submit = { edit(null, null) }) {
+    EditorForm("共享时间", "新建", rememberScrollState(), close, primaryIcon = R.drawable.ic_add, submit = { edit(null, null) }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TimeKind.entries.forEach { type ->
                 FilterChip(kind == type, { kind = type; archived = false }, label = { Text(type.label) })
@@ -67,8 +68,8 @@ internal fun SharedTimeManager(agenda: Agenda, actions: AgendaViewModel, close: 
                             }
                         }
                         MoreMenu { hide ->
-                            MenuAction("编辑", hide) { edit(id, time) }
-                            MenuAction("复制", hide) { edit(null, time) }
+                            MenuAction("编辑", hide, icon = R.drawable.ic_edit) { edit(id, time) }
+                            MenuAction("复制", hide, icon = R.drawable.ic_content_copy) { edit(null, time) }
                             MenuAction(if (group) "恢复" else "归档", hide) { actions.archiveTime(id, !group) }
                         }
                     }

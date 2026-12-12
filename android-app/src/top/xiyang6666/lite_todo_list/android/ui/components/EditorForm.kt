@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -54,6 +55,7 @@ internal fun EditorForm(
     enabled: Boolean = true,
     backLabel: String = "返回",
     contentPadding: Dp = 16.dp,
+    primaryIcon: Int? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = { if (!saveState.saving) close() },
@@ -68,7 +70,7 @@ internal fun EditorForm(
                 controller.isAppearanceLightNavigationBars = !dark
             }
         }
-        EditorPage(title, primaryLabel, scroll, close, submit, saveState, enabled, backLabel, contentPadding, content)
+        EditorPage(title, primaryLabel, scroll, close, submit, saveState, enabled, backLabel, contentPadding, primaryIcon, content)
     }
 }
 
@@ -86,6 +88,7 @@ internal fun EditorPage(
     enabled: Boolean = true,
     backLabel: String = "返回",
     contentPadding: Dp = 16.dp,
+    primaryIcon: Int? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val focus = LocalFocusManager.current
@@ -108,7 +111,8 @@ internal fun EditorPage(
                     Button(onClick = { focus.clearFocus(); submit() },
                         enabled = enabled && !saveState.saving && !saveState.done,
                         modifier = Modifier.fillMaxWidth()) {
-                        Text(if (saveState.saving) "保存中…" else primaryLabel)
+                        if (primaryIcon != null && !saveState.saving) ActionLabel(primaryIcon, primaryLabel)
+                        else Text(if (saveState.saving) "保存中…" else primaryLabel)
                     }
                 }
             }
@@ -170,9 +174,9 @@ internal fun RuleCard(
         Row(Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = summary)
             MoreMenu { close ->
-                MenuAction("编辑规则", close, action = edit)
-                if (duplicate != null) MenuAction("复制规则", close, action = duplicate)
-                MenuAction("移除规则", close, destructive = true, action = remove)
+                MenuAction("编辑规则", close, icon = R.drawable.ic_edit, action = edit)
+                if (duplicate != null) MenuAction("复制规则", close, icon = R.drawable.ic_content_copy, action = duplicate)
+                MenuAction("移除规则", close, destructive = true, icon = R.drawable.ic_delete_outline, action = remove)
             }
         }
     }

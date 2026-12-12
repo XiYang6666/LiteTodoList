@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -117,8 +118,7 @@ internal fun CategoryBar(actions: AgendaViewModel, selection: Set<Uuid?>, single
                 color = MaterialTheme.colorScheme.secondaryContainer,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("＋", style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.clearAndSetSemantics { contentDescription = "新建分类" })
+                    androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_add), "新建分类")
                 }
             }
         }

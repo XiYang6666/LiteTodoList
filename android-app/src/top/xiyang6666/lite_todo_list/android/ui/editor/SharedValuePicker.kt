@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -103,8 +104,8 @@ internal fun SharedValuePicker(
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(close) { Text("取消") }
-                TextButton({ apply(selected.map { it.copy(id = null) }) }, enabled = selected.isNotEmpty()) { Text("复制填入") }
-                if (library) Button({ apply(selected) }, enabled = selected.isNotEmpty()) { Text("关联使用") }
+                TextButton({ apply(selected.map { it.copy(id = null) }) }, enabled = selected.isNotEmpty()) { ActionLabel(R.drawable.ic_content_copy, "复制填入") }
+                if (library) Button({ apply(selected) }, enabled = selected.isNotEmpty()) { ActionLabel(R.drawable.ic_link, "关联使用") }
             }
         }
     }

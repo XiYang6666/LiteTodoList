@@ -147,7 +147,7 @@ private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
                     Page.CALENDAR -> Unit
                 }
             }) {
-                Text("＋", style = MaterialTheme.typography.titleLarge)
+                Icon(painterResource(R.drawable.ic_add), contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 AnimatedContent(page, transitionSpec = {
                     (fadeIn(tween(130, 70)) + slideInVertically { it / 4 }) togetherWith
