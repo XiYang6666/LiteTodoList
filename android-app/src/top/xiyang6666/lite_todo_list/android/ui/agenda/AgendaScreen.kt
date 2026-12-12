@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import top.xiyang6666.lite_todo_list.android.ui.components.*
@@ -57,7 +58,98 @@ private enum class TodoFilter(val label: String, val status: TodoStatus? = null)
 private enum class TodoView(val title: String) { OVERDUE("逾期待办"), TRASH("回收站") }
 
 @Composable
+private fun AgendaTopBar(
+    page: Page,
+    todoView: TodoView?,
+    state: AgendaUiState,
+    onBack: () -> Unit,
+    onTrash: () -> Unit,
+    sync: () -> Unit,
+    open: (String) -> Unit,
+) {
+    val agenda = state.agenda
+    TopAppBar(
+        title = {
+            Crossfade(todoView?.title ?: page.title, animationSpec = tween(120)) { Text(it) }
+        },
+        navigationIcon = {
+            if (todoView != null) TextButton(onClick = { onBack() }) { Text("返回") }
+        },
+        actions = {
+            MoreMenu("页面菜单") { closeMenu ->
+                if (page == Page.TODOS && todoView == null) {
+                    MenuAction("回收站", closeMenu) { onTrash() }
+                }
+                DropdownMenuItem(text = { Text(if (state.syncing) "同步中" else "同步") },
+                    enabled = !state.syncing, onClick = {
+                        closeMenu()
+                        if (state.connection == null) open("syncSettings") else sync()
+                    })
+                MenuAction("同步设置", closeMenu) { open("syncSettings") }
+                MenuAction("日历设置", closeMenu) { open("calendarSettings") }
+                if (state.conflicts.isNotEmpty()) {
+                    MenuAction("处理同步冲突（${state.conflicts.size}）", closeMenu) { open("conflict") }
+                }
+                if (agenda != null) state.lastSyncAt?.let {
+                    DropdownMenuItem(text = { Text("上次同步 ${it.label(agenda)}") }, enabled = false, onClick = {})
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun AgendaNavigation(selected: Page, select: (Page) -> Unit) {
+    NavigationBar {
+        for (page in Page.entries) {
+            NavigationBarItem(
+                selected = selected == page,
+                onClick = { select(page) },
+                icon = { Icon(painterResource(page.icon), contentDescription = null, Modifier.size(24.dp)) },
+                label = { Text(page.title) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
+    var expanded by rememberSaveable(page) { mutableStateOf(false) }
+    AnimatedVisibility(visible, enter = fadeIn(tween(FIELD_MS)), exit = fadeOut(tween(100))) {
+        Box {
+            ExtendedFloatingActionButton(onClick = {
+                when (page) {
+                    Page.HOME -> expanded = true
+                    Page.TODOS -> open("todo")
+                    Page.TEMPLATES -> open("template")
+                    Page.EVENTS -> open("event")
+                    Page.CALENDAR -> Unit
+                }
+            }) {
+                Crossfade(page, animationSpec = tween(120)) {
+                    Text(when (it) {
+                        Page.TODOS -> "新建待办"
+                        Page.TEMPLATES -> "新建待办模板"
+                        Page.EVENTS -> "新建事件"
+                        else -> "新建"
+                    })
+                }
+            }
+            if (expanded) DropdownMenu(expanded = true, onDismissRequest = { expanded = false }) {
+                for ((label, target) in listOf("新建待办" to "todo", "新建待办模板" to "template", "新建事件" to "event")) {
+                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                        expanded = false
+                        open(target)
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
+    val slidePx = with(LocalDensity.current) { 16.dp.roundToPx() }
     val agenda = state.agenda
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -67,7 +159,6 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
     var todoView by rememberSaveable { mutableStateOf<TodoView?>(null) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
-    var createMenu by rememberSaveable { mutableStateOf(false) }
 
     fun open(name: String, id: String? = null) {
         if (name == "todo" || name == "template" || name == "event") actions.clearEditorSave()
@@ -107,77 +198,18 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
     BackHandler(todoView != null && dialog == null) { todoView = null }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Crossfade(todoView?.title ?: page.title, animationSpec = tween(FADE_MS)) { Text(it) }
-                },
-                navigationIcon = {
-                    if (todoView != null) TextButton(onClick = { todoView = null }) { Text("返回") }
-                },
-                actions = {
-                    MoreMenu("页面菜单") { closeMenu ->
-                        if (page == Page.TODOS && todoView == null) {
-                            MenuAction("回收站", closeMenu) { todoView = TodoView.TRASH }
-                        }
-                        DropdownMenuItem(text = { Text(if (state.syncing) "同步中" else "同步") },
-                            enabled = !state.syncing, onClick = {
-                                closeMenu()
-                                if (state.connection == null) open("syncSettings") else actions.synchronize()
-                            })
-                        MenuAction("同步设置", closeMenu) { open("syncSettings") }
-                        MenuAction("日历设置", closeMenu) { open("calendarSettings") }
-                        if (state.conflicts.isNotEmpty()) {
-                            MenuAction("处理同步冲突（${state.conflicts.size}）", closeMenu) { open("conflict") }
-                        }
-                        if (agenda != null) state.lastSyncAt?.let {
-                            DropdownMenuItem(text = { Text("上次同步 ${it.label(agenda)}") }, enabled = false, onClick = {})
-                        }
-                    }
-                },
-            )
+            AgendaTopBar(page, todoView, state, onBack = { todoView = null },
+                onTrash = { todoView = TodoView.TRASH }, sync = { actions.synchronize() }, open = { open(it) })
         },
         bottomBar = {
-            NavigationBar {
-                for (destination in Page.entries) {
-                    NavigationBarItem((if (todoView == null) page else Page.TODOS) == destination, {
-                        todoView = null
-                        page = destination
-                    },
-                        icon = {
-                            Icon(painterResource(destination.icon), contentDescription = null, Modifier.size(24.dp))
-                        },
-                        label = { Text(destination.title) })
-                }
+            AgendaNavigation(if (todoView == null) page else Page.TODOS) {
+                todoView = null
+                page = it
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            AnimatedContent(
-                page.takeIf { agenda != null && todoView == null && it != Page.CALENDAR },
-                transitionSpec = {
-                    (scaleIn(tween(FIELD_MS)) + fadeIn(tween(FADE_MS))) togetherWith
-                        (scaleOut(tween(FIELD_MS)) + fadeOut(tween(FADE_MS)))
-                },
-                contentAlignment = Alignment.BottomEnd,
-            ) { destination ->
-                when (destination) {
-                    Page.HOME -> Box {
-                        ExtendedFloatingActionButton(onClick = { createMenu = true }) { Text("新建") }
-                        DropdownMenu(expanded = createMenu, onDismissRequest = { createMenu = false }) {
-                            for ((label, target) in listOf("新建待办" to "todo", "新建待办模板" to "template", "新建事件" to "event")) {
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
-                                    createMenu = false
-                                    open(target)
-                                })
-                            }
-                        }
-                    }
-                    Page.TODOS -> ExtendedFloatingActionButton(onClick = { open("todo") }) { Text("新建待办") }
-                    Page.TEMPLATES -> ExtendedFloatingActionButton(onClick = { open("template") }) { Text("新建待办模板") }
-                    Page.EVENTS -> ExtendedFloatingActionButton(onClick = { open("event") }) { Text("新建事件") }
-                    Page.CALENDAR, null -> Unit
-                }
-            }
+            CreateButton(page, agenda != null && todoView == null && page != Page.CALENDAR) { open(it) }
         },
     ) { padding ->
         if (agenda == null) {
@@ -189,7 +221,7 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
             transitionSpec = {
                 val detail = initialState.second != null || targetState.second != null
                 val forward = if (detail) targetState.second != null else targetState.first > initialState.first
-                horizontalMotion(forward, detail)
+                horizontalMotion(forward, slidePx, detail).using(null)
             },
         ) { route ->
             val destination = route.first

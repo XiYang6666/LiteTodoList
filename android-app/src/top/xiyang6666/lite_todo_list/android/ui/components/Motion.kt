@@ -12,13 +12,12 @@ internal const val FIELD_MS = 180
 internal const val CONTENT_MS = 220
 internal const val PAGE_MS = 260
 
-internal fun horizontalMotion(forward: Boolean, detail: Boolean = false): ContentTransform {
+internal fun horizontalMotion(forward: Boolean, distancePx: Int, detail: Boolean = false): ContentTransform {
     val direction = if (forward) 1 else -1
-    val duration = if (detail && forward) PAGE_MS else CONTENT_MS
-    val distance = if (detail) 1 else 10
-    val enter = slideInHorizontally(tween(duration)) { direction * it / distance } + fadeIn(tween(duration))
-    val exit = slideOutHorizontally(tween(duration)) { -direction * it / distance } + fadeOut(tween(FADE_MS))
-    return enter togetherWith exit
+    val duration = if (!detail) 200 else if (forward) PAGE_MS else CONTENT_MS
+    val enter = slideInHorizontally(tween(duration)) { direction * if (detail) it else distancePx }
+    val exit = if (detail) slideOutHorizontally(tween(duration)) { -direction * it } else fadeOut(tween(100))
+    return (enter + fadeIn(tween(180))) togetherWith exit
 }
 
 @Composable

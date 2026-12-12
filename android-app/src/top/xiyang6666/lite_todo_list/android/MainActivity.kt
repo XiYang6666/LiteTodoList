@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -46,11 +48,13 @@ class MainActivity : ComponentActivity() {
             }
             val dark = isSystemInDarkTheme()
             val context = LocalContext.current
-            val colors = when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> dynamicDarkColorScheme(context)
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
-                dark -> darkColorScheme()
-                else -> lightColorScheme()
+            val colors = remember(context, dark, LocalConfiguration.current) {
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> dynamicDarkColorScheme(context)
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
+                    dark -> darkColorScheme()
+                    else -> lightColorScheme()
+                }
             }
             MaterialTheme(colorScheme = colors) { AgendaScreen(state, agenda) }
         }

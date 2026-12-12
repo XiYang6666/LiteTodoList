@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.calendar
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.SideEffect
@@ -80,6 +81,7 @@ internal fun CalendarPage(
     openEvent: (String) -> Unit,
     openSettings: () -> Unit,
 ) {
+    val slidePx = with(LocalDensity.current) { 16.dp.roundToPx() }
     val day = selection.day ?: agenda.today
     val dates = selection.window(agenda.today, settings.firstDay)
     var jumpYear by rememberSaveable { mutableStateOf(false) }
@@ -141,7 +143,7 @@ internal fun CalendarPage(
             contentKey = { it.mode to it.start },
             transitionSpec = {
                 if (targetState.mode == initialState.mode) {
-                    horizontalMotion(targetState.start > initialState.start)
+                    horizontalMotion(targetState.start > initialState.start, slidePx).using(null)
                 } else {
                     (fadeIn(tween(CONTENT_MS)) + scaleIn(tween(CONTENT_MS), initialScale = 0.96f)) togetherWith
                         fadeOut(tween(FADE_MS))
