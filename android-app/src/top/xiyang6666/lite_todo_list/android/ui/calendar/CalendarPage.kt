@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.calendar
 
+import top.xiyang6666.lite_todo_list.core.sync.CalendarEvent
 import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.*
@@ -158,22 +159,31 @@ internal fun CalendarPage(
                     Modifier.fillMaxSize(), openEvent, openSettings,
                     locateToday = active && locateToday, onTodayLocated = { locateToday = false },
                 )
-            } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-                if (shown.mode == CalendarMode.YEAR) {
-                    item {
-                        val today = shown.agenda.today
-                        MonthTiles(shown.day.month.ordinal + 1,
-                            (today.month.ordinal + 1).takeIf { today.year == shown.day.year }) { month ->
-                            if (active) actions.setCalendar(CalendarMode.MONTH, LocalDate(shown.day.year, month, 1))
+            } else {
+                val eventsByDay = remember(shown.mode, shown.start, shown.agenda.zone, shown.agenda.calendarEvents) {
+                    if (shown.mode == CalendarMode.YEAR || shown.agenda.calendarEvents.isEmpty()) emptyMap()
+                    else checkNotNull(shown.agenda.calendarDates).associateWith { shown.agenda.eventsOn(it) }
+                }
+                val selectDay = remember(actions, active) {
+                    { date: LocalDate -> if (active) actions.setCalendar(day = date) }
+                }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                    if (shown.mode == CalendarMode.YEAR) {
+                        item {
+                            val today = shown.agenda.today
+                            MonthTiles(shown.day.month.ordinal + 1,
+                                (today.month.ordinal + 1).takeIf { today.year == shown.day.year }) { month ->
+                                if (active) actions.setCalendar(CalendarMode.MONTH, LocalDate(shown.day.year, month, 1))
+                            }
                         }
-                    }
-                } else {
-                    item {
-                        Box(Modifier.padding(bottom = 12.dp)) {
-                            MonthGrid(shown.day, shown.agenda) { if (active) actions.setCalendar(day = it) }
+                    } else {
+                        item {
+                            Box(Modifier.padding(bottom = 12.dp)) {
+                                MonthGrid(shown.day, shown.agenda.today, eventsByDay, selectDay)
+                            }
                         }
+                        agendaDay(shown.agenda, shown.day, eventsByDay[shown.day].orEmpty(), openEvent)
                     }
-                    agendaDay(shown.agenda, shown.day, openEvent)
                 }
             }
         }
@@ -196,8 +206,9 @@ private fun LocalDateRange.weekLabel(currentYear: Int): String {
     }
 }
 
-private fun LazyListScope.agendaDay(agenda: Agenda, day: LocalDate, openEvent: (String) -> Unit) {
-    val events = agenda.eventsOn(day)
+private fun LazyListScope.agendaDay(
+    agenda: Agenda, day: LocalDate, events: List<CalendarEvent>, openEvent: (String) -> Unit,
+) {
     val heading = "${day.month.ordinal + 1}月${day.day}日 · ${weekdays[day.dayOfWeek.ordinal]}"
     if (events.isEmpty()) item(key = "empty") {
         AgendaListBlock(agendaItemMotion()) {
@@ -212,26 +223,37 @@ private fun LazyListScope.agendaDay(agenda: Agenda, day: LocalDate, openEvent: (
 }
 
 @Composable
-private fun MonthGrid(selected: LocalDate, agenda: Agenda, select: (LocalDate) -> Unit) {
+private fun MonthGrid(
+    selected: LocalDate,
+    today: LocalDate,
+    events: Map<LocalDate, List<CalendarEvent>>,
+    select: (LocalDate) -> Unit,
+) {
     CalendarMonthGrid(selected) { day, modifier ->
-        val hasEvents = agenda.eventsOn(day).isNotEmpty()
-        val colors = MaterialTheme.colorScheme
-        Surface(
-            onClick = { select(day) },
-            modifier = modifier.heightIn(min = 48.dp).semantics {
-                contentDescription = day.shortLabel() + if (hasEvents) "，有事件" else ""
-            },
-            shape = MaterialTheme.shapes.medium,
-            color = animateColorAsState(when (day) {
-                selected -> colors.primaryContainer
-                agenda.today -> colors.secondaryContainer
-                else -> colors.surface
-            }, animationSpec = tween(FADE_MS)).value,
-        ) {
-            Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(day.day.toString())
-                if (hasEvents) Text("•", color = colors.primary, style = MaterialTheme.typography.labelSmall)
-            }
+        MonthDay(day, modifier, day == selected, day == today, !events[day].isNullOrEmpty(), select)
+    }
+}
+
+@Composable
+private fun MonthDay(
+    day: LocalDate, modifier: Modifier, selected: Boolean, today: Boolean, hasEvents: Boolean, select: (LocalDate) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = { select(day) },
+        modifier = modifier.heightIn(min = 48.dp).semantics {
+            contentDescription = day.shortLabel() + if (hasEvents) "，有事件" else ""
+        },
+        shape = MaterialTheme.shapes.medium,
+        color = animateColorAsState(when {
+            selected -> colors.primaryContainer
+            today -> colors.secondaryContainer
+            else -> colors.surface
+        }, animationSpec = tween(FADE_MS)).value,
+    ) {
+        Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(day.day.toString())
+            if (hasEvents) Text("•", color = colors.primary, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

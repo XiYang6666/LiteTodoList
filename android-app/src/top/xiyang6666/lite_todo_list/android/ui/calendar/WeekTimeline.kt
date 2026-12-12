@@ -70,11 +70,8 @@ internal fun WeekTimeline(
     val week = remember(dates, agenda.calendarEvents, agenda.zone, settings) {
         weekSchedule(dates, agenda.calendarEvents, agenda.zone, settings)
     }
-    val horizontal = rememberScrollState()
-    val vertical = rememberScrollState()
     val todayIndex = week.days.indexOfFirst { it.date == agenda.today }
     val now = agenda.now.toLocalDateTime(agenda.zone).time.toNanosecondOfDay()
-    var positioned by rememberSaveable { mutableStateOf(false) }
     var allDayDate by rememberSaveable { mutableStateOf<String?>(null) }
     val axis = week.axis
     val colors = MaterialTheme.colorScheme
@@ -107,23 +104,22 @@ internal fun WeekTimeline(
             val nowY = with(density) {
                 axis.position(now, chartHeight).roundToPx().coerceAtMost(chartHeight.roundToPx() - 1)
             }
-            val horizontalMax = horizontal.maxValue
-            val verticalMax = vertical.maxValue
-            val horizontalViewport = horizontal.viewportSize
-            val verticalViewport = vertical.viewportSize
-            LaunchedEffect(locateToday, horizontalMax, verticalMax, todayIndex, dayWidthPx, horizontalViewport, verticalViewport) {
-                val measured = horizontalMax != Int.MAX_VALUE && verticalMax != Int.MAX_VALUE &&
-                    horizontalViewport > 0 && verticalViewport > 0
-                if (measured && (!positioned || locateToday)) {
-                    if (todayIndex >= 0) {
-                        val visibleDays = (horizontalViewport / dayWidthPx).coerceAtLeast(1)
-                        val firstVisibleDay = (todayIndex - (visibleDays - 1) / 2).coerceAtLeast(0)
-                        horizontal.scrollTo((dayWidthPx * firstVisibleDay).coerceIn(0, horizontalMax))
-                        val timeOffset = (nowY - verticalViewport / 3).coerceIn(0, verticalMax)
-                        vertical.scrollTo(timeOffset)
-                        if (locateToday) onTodayLocated()
-                    }
-                    positioned = true
+            // Seed both scroll states before the first layout. ScrollState clamps to measured bounds.
+            val widthPx = with(density) { viewport.roundToPx() }
+            val heightPx = with(density) { (maxHeight - headerHeight - allDayHeight).roundToPx().coerceAtLeast(0) }
+            val visibleDays = (widthPx / dayWidthPx).coerceAtLeast(1)
+            val firstDay = (todayIndex - (visibleDays - 1) / 2).coerceAtLeast(0)
+            val initialX = firstDay * dayWidthPx
+            val initialY = if (todayIndex < 0) 0 else (nowY - heightPx / 3).coerceAtLeast(0)
+            val horizontal = rememberScrollState(initialX)
+            val vertical = rememberScrollState(initialY)
+            val horizontalViewport = horizontal.viewportSize.takeIf { it > 0 } ?: widthPx
+            val verticalViewport = vertical.viewportSize.takeIf { it > 0 } ?: heightPx
+            LaunchedEffect(locateToday, todayIndex) {
+                if (locateToday && todayIndex >= 0) {
+                    horizontal.scrollTo(initialX)
+                    vertical.scrollTo(initialY)
+                    onTodayLocated()
                 }
             }
 
