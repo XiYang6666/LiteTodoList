@@ -1,5 +1,8 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -233,36 +236,10 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
                         openSettings = { open("calendarSettings") })
                     return@pageContent
                 }
-                LazyColumn(
-                    Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
-                        bottom = if (destination == Page.CALENDAR || view != null) 20.dp else 96.dp),
-                ) {
-                    if (destination == Page.HOME && view == null && (state.syncError != null || state.conflicts.isNotEmpty())) {
-                        item {
-                            if (state.conflicts.isNotEmpty()) TextButton(onClick = { open("conflict") }) {
-                                Text("处理同步冲突（${state.conflicts.size}）")
-                            } else state.syncError?.let {
-                                TextButton(onClick = { open("syncSettings") }) {
-                                    Text(it, color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    }
-                    when (view) {
-                        TodoView.TRASH -> trashPage(agenda, actions)
-                        TodoView.OVERDUE -> todoEntries(agenda.overdueTodos, agenda, actions, ::open, "没有逾期待办")
-                        null -> when (destination) {
-                            Page.HOME -> homePage(agenda, state.homeFilters, actions::setTodoStatus, ::open) {
-                                todoView = TodoView.OVERDUE
-                            }
-                            Page.TODOS -> todosPage(agenda, todoFilter, { todoFilter = it }, actions, ::open)
-                            Page.TEMPLATES -> templatesPage(agenda, actions, ::open)
-                            Page.EVENTS -> eventsPage(agenda, ::open)
-                            Page.CALENDAR -> Unit
-                        }
-                    }
-                }
+                AgendaList(
+                    destination, view, agenda, padding, todoFilter, { todoFilter = it }, state.homeFilters,
+                    state.syncError, state.conflicts.size, actions, ::open, { todoView = TodoView.OVERDUE },
+                )
             }
         }
     }
@@ -371,6 +348,51 @@ internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
     }
 }
 
+@Composable
+private fun AgendaList(
+    destination: Page,
+    view: TodoView?,
+    agenda: Agenda,
+    padding: PaddingValues,
+    todoFilter: TodoFilter,
+    selectFilter: (TodoFilter) -> Unit,
+    filters: HomeFilters,
+    syncError: String?,
+    conflicts: Int,
+    actions: AgendaViewModel,
+    open: (String, String?) -> Unit,
+    showOverdue: () -> Unit,
+) {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(padding),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
+            bottom = if (view != null) 20.dp else 96.dp),
+    ) {
+        if (destination == Page.HOME && view == null && (syncError != null || conflicts > 0)) {
+            item {
+                if (conflicts > 0) TextButton(onClick = { open("conflict", null) }) {
+                    Text("处理同步冲突（${conflicts}）")
+                } else syncError?.let {
+                    TextButton(onClick = { open("syncSettings", null) }) {
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+        when (view) {
+            TodoView.TRASH -> trashPage(agenda, actions)
+            TodoView.OVERDUE -> todoEntries(agenda.overdueTodos, agenda, actions, open, "没有逾期待办")
+            null -> when (destination) {
+                Page.HOME -> homePage(agenda, filters, actions::setTodoStatus, open, showOverdue)
+                Page.TODOS -> todosPage(agenda, todoFilter, selectFilter, actions, open)
+                Page.TEMPLATES -> templatesPage(agenda, actions, open)
+                Page.EVENTS -> eventsPage(agenda, open)
+                Page.CALENDAR -> Unit
+            }
+        }
+    }
+}
+
 private fun LazyListScope.homePage(
     agenda: Agenda,
     filters: HomeFilters,
@@ -386,7 +408,7 @@ private fun LazyListScope.homePage(
         })
     }
     if (agenda.todayTodos.isEmpty() && agenda.todayEvents.isEmpty()) {
-        item(key = "empty") { AgendaListBlock(Modifier.animateItem()) { EmptyLine("今天没有待办或事件") } }
+        item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine("今天没有待办或事件") } }
     } else {
         if (agenda.todayTodos.isNotEmpty()) {
             homeTodoEntries("today", agenda.todayTodos, agenda, onStatusChange, open, header = { SectionHeader("今日待办") })
@@ -403,7 +425,7 @@ private fun LazyListScope.homePage(
         SectionHeader("待办范围", filters.todos.label()) { open("todoRange", null) }
     }
     if (agenda.upcomingTodos.isEmpty()) item(key = "upcomingTodosEmpty") {
-        AgendaListBlock(Modifier.animateItem()) {
+        AgendaListBlock(agendaItemMotion()) {
             todoRangeHeader()
             EmptyLine("这个范围内没有后续待办")
         }
@@ -414,7 +436,7 @@ private fun LazyListScope.homePage(
         SectionHeader("事件范围", filters.events.label()) { open("eventRange", null) }
     }
     if (agenda.otherEvents.isEmpty()) item(key = "otherEventsEmpty") {
-        AgendaListBlock(Modifier.animateItem()) {
+        AgendaListBlock(agendaItemMotion()) {
             eventRangeHeader()
             if (filters.events.option != RangeOption.TODAY) EmptyLine("这个范围内没有其他日期的事件")
             else if (agenda.todayEvents.isEmpty()) EmptyLine("今天没有事件")
@@ -469,7 +491,7 @@ private fun LazyListScope.todosPage(
 
 @Suppress("DestructuringDeclaration")
 private fun LazyListScope.trashPage(agenda: Agenda, actions: AgendaViewModel) {
-    if (agenda.deletedTodos.isEmpty()) item(key = "empty") { AgendaListBlock(Modifier.animateItem()) { EmptyLine("回收站为空") } }
+    if (agenda.deletedTodos.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine("回收站为空") } }
     groupedAgendaRows(agenda.deletedTodos, key = { it.id.toString() }) { entry ->
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -489,7 +511,7 @@ private fun LazyListScope.todoEntries(
     highlight: Boolean = false,
     header: (@Composable () -> Unit)? = null,
 ) {
-    if (todos.isEmpty()) item(key = "empty") { AgendaListBlock(Modifier.animateItem()) { EmptyLine(empty) } }
+    if (todos.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine(empty) } }
     groupedAgendaRows(todos, { it.id }, header, highlight, headerKey) { todo ->
         TodoRow(todo, agenda, actions::setTodoStatus, onOpen = { open("todoDetail", todo.id) },
             controls = if (canManage(todo, agenda)) ({ TodoMenu(todo, actions, open) }) else null)
@@ -498,7 +520,7 @@ private fun LazyListScope.todoEntries(
 
 @Suppress("DestructuringDeclaration")
 private fun LazyListScope.templatesPage(agenda: Agenda, actions: AgendaViewModel, open: (String, String?) -> Unit) {
-    if (agenda.templates.isEmpty()) item(key = "empty") { AgendaListBlock(Modifier.animateItem()) { EmptyLine("还没有待办模板") } }
+    if (agenda.templates.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine("还没有待办模板") } }
     groupedAgendaRows(agenda.templates, key = { it.meta.id.toString() }) { entry ->
         val id = entry.meta.id
         val template = entry.item.lastTemplate
@@ -575,6 +597,12 @@ internal fun SectionHeader(title: String, actionLabel: String? = null, action: (
     }
 }
 
+internal fun LazyItemScope.agendaItemMotion(): Modifier = Modifier.animateItem(
+    fadeInSpec = tween(150),
+    placementSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+    fadeOutSpec = tween(100),
+)
+
 internal fun CalendarEvent.rowKey() = "event/$eventId/${start ?: date}/$endExclusive"
 
 internal fun <T> LazyListScope.groupedAgendaRows(
@@ -586,14 +614,14 @@ internal fun <T> LazyListScope.groupedAgendaRows(
     row: @Composable (T) -> Unit,
 ) {
     if (header != null && entries.isNotEmpty()) item(key = headerKey) {
-        AgendaListBlock(last = false, modifier = Modifier.animateItem()) {
+        AgendaListBlock(last = false, modifier = agendaItemMotion()) {
             if (highlight) Surface(color = MaterialTheme.colorScheme.errorContainer) { header() }
             else header()
         }
     }
     itemsIndexed(entries, key = { _, entry -> key(entry) }) { index, entry ->
         AgendaListBlock(first = index == 0 && header == null, last = index == entries.lastIndex,
-            modifier = Modifier.animateItem()) {
+            modifier = agendaItemMotion()) {
             row(entry)
             if (index != entries.lastIndex) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
         }
@@ -671,9 +699,7 @@ private fun TodoRow(
             if (completed) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
             animationSpec = tween(FADE_MS),
         )
-        Crossfade(completed, animationSpec = tween(FADE_MS)) { done ->
-            Text(todo.title, color = titleColor, textDecoration = if (done) TextDecoration.LineThrough else null)
-        }
+        Text(todo.title, color = titleColor, textDecoration = if (completed) TextDecoration.LineThrough else null)
     }
 }
 

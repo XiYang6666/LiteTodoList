@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
 import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
@@ -50,7 +51,7 @@ import kotlin.time.Duration.Companion.nanoseconds
 
 internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) -> Unit) {
     val entries = agenda.eventDefinitions.sortedBy { it.item.title }
-    if (entries.isEmpty()) item(key = "empty") { AgendaListBlock(Modifier.animateItem()) { EmptyLine("还没有事件") } }
+    if (entries.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine("还没有事件") } }
     groupedAgendaRows(entries, key = { it.meta.id.toString() }) { (event, meta) ->
         val id = meta.id.toString()
         ListItem(

@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.calendar
 
+import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -199,7 +200,7 @@ private fun LazyListScope.agendaDay(agenda: Agenda, day: LocalDate, openEvent: (
     val events = agenda.eventsOn(day)
     val heading = "${day.month.ordinal + 1}月${day.day}日 · ${weekdays[day.dayOfWeek.ordinal]}"
     if (events.isEmpty()) item(key = "empty") {
-        AgendaListBlock(Modifier.animateItem()) {
+        AgendaListBlock(agendaItemMotion()) {
             SectionHeader(heading)
             EmptyLine("没有事件")
         }
