@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.core
 
+import top.xiyang6666.lite_todo_list.core.sync.*
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
@@ -103,6 +104,29 @@ class LiteTodoListCore(
         get() = items().mapNotNull { (value, meta) ->
             (value as? RecordValue.Todo)?.let { Item(it.todo, meta) }
         }
+
+    val sharedTimes: Map<Uuid, SharedTime>
+        get() = items().mapNotNull { entry ->
+            (entry.item as? SharedTime)?.let { entry.meta.id to it }
+        }.toMap()
+
+    fun linkedEvents(id: Uuid) = eventList.filter { it.item.references(id) }
+
+    fun saveSharedTime(time: SharedTime, id: Uuid = Uuid.random()): Uuid {
+        store.update { it.save(id, time) }
+        return id
+    }
+
+    fun archiveSharedTime(id: Uuid, archived: Boolean) {
+        store.update { state ->
+            val current = state.value(id.toString()) as? SharedTime ?: error("Unknown shared time")
+            state.save(id, when (current) {
+                is SharedDateRange -> current.copy(archived = archived)
+                is SharedRecurrence -> current.copy(archived = archived)
+                is SharedTimeSlot -> current.copy(archived = archived)
+            })
+        }
+    }
 
     val eventList: List<Item<Event>>
         get() = items().mapNotNull { (value, meta) ->
@@ -288,6 +312,7 @@ class LiteTodoListCore(
                     state.copy(deletedTodos = state.deletedTodos + (id to deleted))
                         .stageRecord(id, null)
                 }
+                is SharedTime -> throw IllegalArgumentException("Archive shared times instead")
                 is RecordValue.TodoTemplateHistory -> state.stopTemplate(id, value.history)
                 else -> state.stageRecord(id, null)
             }

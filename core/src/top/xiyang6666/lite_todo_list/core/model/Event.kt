@@ -31,13 +31,15 @@ data class Event(
 
 @Serializable
 data class EventRule(
-    @Serializable(with = LocalDateRangeSerializer::class)
-    val dateRange: LocalDateRange,
+    val dateRange: FieldValue<@Serializable(with = LocalDateRangeSerializer::class) LocalDateRange>,
     val daySchedule: EventDaySchedule,
-    val recurrence: Recurrence,
+    val recurrence: FieldValue<Recurrence>,
 ) {
+    constructor(dateRange: LocalDateRange, daySchedule: EventDaySchedule, recurrence: Recurrence) :
+        this(FieldValue.Literal(dateRange), daySchedule, FieldValue.Literal(recurrence))
+
     init {
-        require(!dateRange.isEmpty()) { "The rule date range cannot be empty" }
+        require(dateRange !is FieldValue.Literal || !dateRange.value.isEmpty()) { "The rule date range cannot be empty" }
     }
 }
 
@@ -47,7 +49,9 @@ sealed interface EventDaySchedule {
     data object AllDay : EventDaySchedule
 
     @Serializable
-    data class TimeSlots(val slots: List<DayTimeSlot>) : EventDaySchedule {
+    data class TimeSlots(val slots: List<FieldValue<DayTimeSlot>>) : EventDaySchedule {
+        constructor(slots: Collection<DayTimeSlot>) : this(slots.map { FieldValue.Literal(it) })
+
         init {
             require(slots.isNotEmpty()) { "A timed rule needs at least one slot" }
         }

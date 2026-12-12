@@ -82,12 +82,15 @@ internal fun projectCalendarSnapshot(
     val settings = records.firstNotNullOfOrNull { (_, value) -> value as? RecordValue.Settings }
     val displayZone = zone ?: TimeZone.of(settings?.defaultZoneId ?: "UTC")
     val window = CalendarWindow(dates, displayZone)
+    val resolver = EventResolver(records.mapNotNull { (id, record) ->
+        (record as? SharedTime)?.let { id to it }
+    }.toMap())
     val events = mutableListOf<CalendarEvent>()
     val todos = mutableMapOf<String, CalendarTodo>()
 
     for ((id, value) in records) {
         when (value) {
-            is RecordValue.Event -> events.addAll(window.events(id, value.event))
+            is RecordValue.Event -> events.addAll(window.events(id, value.event, resolver))
             is RecordValue.Todo -> if (window.includes(value.todo)) {
                 val key = id.toString()
                 todos[key] = value.todo.snapshot(key)
@@ -131,11 +134,12 @@ fun projectCalendarEvents(
     events: List<Pair<Uuid, Event>>,
     dates: LocalDateRange,
     zone: TimeZone,
+    resolver: EventResolver = EventResolver(),
 ): List<CalendarEvent> {
     require(!dates.isEmpty())
     if (events.isEmpty()) return emptyList()
     val window = CalendarWindow(dates, zone)
-    return events.flatMap { (id, event) -> window.events(id, event) }.sortedWith(eventOrder)
+    return events.flatMap { (id, event) -> window.events(id, event, resolver) }.sortedWith(eventOrder)
 }
 
 private class CalendarWindow(private val dates: LocalDateRange, private val zone: TimeZone) {
@@ -147,11 +151,11 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
         return due in start..<endExclusive || todo.publishAt?.let { it in start..<endExclusive } == true
     }
 
-    fun events(eventId: Uuid, event: Event): List<CalendarEvent> {
+    fun events(eventId: Uuid, event: Event, resolver: EventResolver): List<CalendarEvent> {
         val candidates = event.zoneId?.let { sourceDates(TimeZone.of(it)) }?.let { source ->
             minOf(dates.start, source.start.minus(1, DateTimeUnit.DAY))..maxOf(dates.endInclusive, source.endInclusive)
         } ?: dates
-        return event.occurrences(candidates).mapNotNull { occurrence ->
+        return event.occurrences(candidates, resolver).mapNotNull { occurrence ->
             when (occurrence) {
                 is EventOccurrence.AllDay -> if (occurrence.date in dates) {
                     CalendarEvent(eventId, event.title, occurrence.date, description = event.description, categoryId = event.categoryId)

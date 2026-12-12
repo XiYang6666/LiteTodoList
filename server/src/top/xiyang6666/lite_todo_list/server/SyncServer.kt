@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.server
 
+import top.xiyang6666.lite_todo_list.core.sync.SharedTime
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
@@ -84,6 +85,12 @@ class SyncServer(
         if (previous != null && next != null && (previous is RecordValue.Category || next is RecordValue.Category)) {
             require(previous is RecordValue.Category && next is RecordValue.Category)
             require(previous.category.createdAt == next.category.createdAt)
+        }
+        if (previous is SharedTime ||
+            next is SharedTime) {
+            require(previous == null || (next != null && previous::class == next::class)) {
+                "Shared times cannot be deleted or change type"
+            }
         }
         val previousTemplate = current?.value as? RecordValue.TodoTemplateHistory
         if (previousTemplate != null) {
