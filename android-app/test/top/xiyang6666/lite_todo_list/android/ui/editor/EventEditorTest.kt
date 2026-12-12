@@ -17,6 +17,7 @@ import top.xiyang6666.lite_todo_list.android.calendar.CalendarSelection
 import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
 import top.xiyang6666.lite_todo_list.android.ui.components.dateRange
 import top.xiyang6666.lite_todo_list.android.ui.components.dialTime
+import top.xiyang6666.lite_todo_list.android.ui.components.timeLabel
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
@@ -31,6 +32,23 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class EventEditorTest {
+    @Test
+    fun searchingSlotsKeepsOriginalPositionsAcrossQueriesAndDuplicateNames() {
+        val choices = listOf("Morning", "Evening", "Evening").map {
+            TimeChoice(null, SharedTimeSlot(it, eventTimeSlot("09:00", "10:00")))
+        }
+        assertEquals(listOf(1, 2), choices.matchingIndices(" EVEN "))
+        assertEquals(listOf(0), choices.matchingIndices("morning"))
+        assertTrue(choices.matchingIndices("noon").isEmpty())
+        assertEquals(listOf(0, 1, 2), choices.matchingIndices(""))
+        val evening = choices.matchingIndices("even").last()
+        val morning = choices.matchingIndices("morning").single()
+        val selected = intArrayOf(evening).toggleChoice(morning, multiple = true)
+        assertEquals(listOf(2, 0), selected.toList())
+        assertEquals(listOf(0), selected.toggleChoice(evening, multiple = true).toList())
+        assertEquals(listOf(0), intArrayOf(evening).toggleChoice(morning, multiple = false).toList())
+    }
+
     @Test
     fun sharedChoicesAndEventCopiesFollowDifferentUpdates() {
         val core = LiteTodoListCore()
@@ -149,5 +167,13 @@ class EventEditorTest {
             CalendarSelection(), Instant.parse("2026-12-10T12:00:00Z"), TimeZone.of("Asia/Shanghai"))
         assertEquals(listOf("跨日会议"), state.todayEvents.map { it.title })
         assertEquals(listOf("明天的安排"), state.otherEvents.map { it.title })
+        val nextDay = core.agenda(HomeFilters(), CalendarSelection(),
+            Instant.parse("2026-12-10T16:05:00Z"), state.zone)
+        val ongoing = nextDay.todayEvents.single { it.start != null }
+        assertEquals(tomorrow, ongoing.date)
+        for (withDate in listOf(false, true)) {
+            assertEquals("2026年12月10日 · 23:30–2026年12月11日 00:30", ongoing.timeLabel(state.zone, withDate))
+        }
+        assertEquals("2026年12月11日 · 全天", state.otherEvents.single().timeLabel(state.zone, true))
     }
 }

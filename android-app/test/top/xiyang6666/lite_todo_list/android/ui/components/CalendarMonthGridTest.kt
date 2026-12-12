@@ -1,0 +1,34 @@
+package top.xiyang6666.lite_todo_list.android.ui.components
+
+import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class CalendarMonthGridTest {
+    @Test
+    fun allWeekStartsAlignDatesAndKeepWholeRows() {
+        for (month in listOf(LocalDate(2024, 2, 29), LocalDate(2026, 12, 31), LocalDate(2027, 1, 31))) {
+            for (first in DayOfWeek.entries) {
+                val rows = monthRows(month, first)
+                assertEquals((1..month.day).toList(), rows.flatten().filterNotNull().map { it.day })
+                for (row in rows) {
+                    assertEquals(7, row.size)
+                    row.forEachIndexed { column, date ->
+                        if (date != null) assertEquals((first.ordinal + column) % 7, date.dayOfWeek.ordinal)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun typedDatesRespectCalendarJumpLimits() {
+        assertEquals(LocalDate(1, 1, 1), parseDateInput("0001-01-01"))
+        assertEquals(LocalDate(9999, 12, 31), parseDateInput("9999-12-31"))
+        assertNull(parseDateInput("0000-12-31"))
+        assertNull(parseDateInput("+10000-01-01"))
+        assertNull(parseDateInput("2026-02-29"))
+    }
+}

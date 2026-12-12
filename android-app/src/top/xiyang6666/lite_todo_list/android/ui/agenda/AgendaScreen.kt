@@ -176,7 +176,10 @@ private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
 
 @Composable
 internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
-    CompositionLocalProvider(LocalCategories provides state.agenda?.categories.orEmpty()) {
+    CompositionLocalProvider(
+        LocalCategories provides state.agenda?.categories.orEmpty(),
+        LocalFirstDayOfWeek provides state.calendarSettings.firstDay,
+    ) {
         AgendaContent(state, actions)
     }
 }
@@ -515,7 +518,7 @@ private fun LazyListScope.homePage(
             }
         }
     }
-    val otherTitle = if (filters.events.dates?.start?.let { it < agenda.today } == true) "其他日期" else "接下来"
+    val otherTitle = if (agenda.otherEvents.any { it.date < agenda.today }) "其他日期" else "接下来"
     item { SectionHeader(otherTitle) }
     val todoRangeHeader: @Composable () -> Unit = {
         SectionHeader("待办范围", filters.todos.label()) { open("todoRange", null) }
@@ -739,20 +742,13 @@ internal fun EmptyLine(text: String) {
 
 @Composable
 internal fun EventRow(event: CalendarEvent, agenda: Agenda, withDate: Boolean = false, onOpen: (() -> Unit)? = null) {
-    val start = event.start?.toLocalDateTime(agenda.zone)
-    val end = event.endExclusive?.toLocalDateTime(agenda.zone)
-    val date = if (withDate) "${event.date.shortLabel()} · " else ""
-    val time = if (start != null && end != null) {
-        val endLabel = if (start.date != end.date) "${end.date.shortLabel()} ${end.time.shortLabel()}" else end.time.shortLabel()
-        "${start.time.shortLabel()}–$endLabel"
-    } else "全天"
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = if (onOpen == null) Modifier else Modifier.clickable(onClick = onOpen),
         supportingContent = {
             Column {
                 CategoryLabel(event.categoryId)
-                Text(date + time)
+                Text(event.timeLabel(agenda.zone, withDate))
                 if (onOpen == null && event.description.isNotBlank()) Text(event.description)
             }
         },

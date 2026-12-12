@@ -79,12 +79,14 @@ private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Un
             } else {
                 Text(selected.shortLabel(), style = MaterialTheme.typography.titleLarge)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { monthText = month.plus(-1, DateTimeUnit.MONTH).toString() }) { Text("上月") }
+                    TextButton(enabled = month > LocalDate(1, 1, 1),
+                        onClick = { monthText = month.plus(-1, DateTimeUnit.MONTH).toString() }) { Text("上月") }
                     TextButton(
                         onClick = { jump = true },
                         modifier = Modifier.weight(1f),
                     ) { Text("${month.year}年${month.month.ordinal + 1}月") }
-                    TextButton(onClick = { monthText = month.plus(1, DateTimeUnit.MONTH).toString() }) { Text("下月") }
+                    TextButton(enabled = month < LocalDate(9999, 12, 1),
+                        onClick = { monthText = month.plus(1, DateTimeUnit.MONTH).toString() }) { Text("下月") }
                 }
                 CalendarMonthGrid(month) { day, modifier ->
                     val chosen = day == selected
@@ -122,7 +124,8 @@ private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Un
     }
 }
 
-private fun parseDateInput(text: String): LocalDate? = runCatching { LocalDate.parse(text.trim()) }.getOrNull()
+internal fun parseDateInput(text: String): LocalDate? =
+    runCatching { LocalDate.parse(text.trim()) }.getOrNull()?.takeIf { it.year in 1..9999 }
 
 @Composable
 internal fun TimeField(

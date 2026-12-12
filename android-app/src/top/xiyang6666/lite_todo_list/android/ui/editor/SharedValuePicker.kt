@@ -1,7 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
 import top.xiyang6666.lite_todo_list.android.R
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
@@ -39,6 +40,17 @@ internal fun TimeSummary(time: SharedTime) {
 
 internal data class TimeChoice(val id: Uuid?, val time: SharedTime)
 
+internal fun List<TimeChoice>.matchingIndices(query: String): List<Int> {
+    val search = query.trim()
+    return indices.filter { this[it].time.name.contains(search, ignoreCase = true) }
+}
+
+internal fun IntArray.toggleChoice(index: Int, multiple: Boolean): IntArray = when {
+    index in this -> filterNot { it == index }.toIntArray()
+    multiple -> this + index
+    else -> intArrayOf(index)
+}
+
 internal fun Agenda.choices(kind: TimeKind, library: Boolean): List<TimeChoice> = buildList {
     if (library) {
         for ((id, time) in resolver.library) {
@@ -66,35 +78,40 @@ internal fun SharedValuePicker(
 ) {
     var library by rememberSaveable { mutableStateOf(true) }
     var query by rememberSaveable { mutableStateOf("") }
-    val choices = remember(agenda, library, kind, query) {
-        agenda.choices(kind, library).filter { it.time.name.contains(query.trim(), true) }
-    }
-    var selection by key(choices.hashCode()) { rememberSaveable { mutableStateOf(intArrayOf()) } }
+    val choices = remember(agenda, library, kind) { agenda.choices(kind, library) }
+    val visible = remember(choices, query) { choices.matchingIndices(query) }
+    var selection by key(library, choices) { rememberSaveable { mutableStateOf(intArrayOf()) } }
     val selected = selection.map(choices::get)
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).padding(horizontal = 16.dp).imePadding()) {
-            Text("选择${kind.label}", style = MaterialTheme.typography.titleLarge)
+            val count = if (multiple && selected.isNotEmpty()) " · 已选 ${selected.size} 项" else ""
+            Text("选择${kind.label}$count", style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(library, { library = true }, label = { Text("共享库") })
                 FilterChip(!library, { library = false }, label = { Text("已有事件") })
             }
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+            OutlinedTextField(query, {
+                query = it
+                if (!multiple && selected.singleOrNull()?.time?.name?.contains(it.trim(), ignoreCase = true) == false) {
+                    selection = intArrayOf()
+                }
+            }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text(if (library) "搜索名称" else "搜索事件") })
             LazyColumn(Modifier.weight(1f)) {
-                if (choices.isEmpty()) item { Text("暂无可用的${kind.label}", Modifier.padding(16.dp)) }
-                items(choices.size) { i ->
+                if (visible.isEmpty()) item {
+                    Text(if (choices.isEmpty()) "暂无可用的${kind.label}" else "没有匹配的${kind.label}", Modifier.padding(16.dp))
+                }
+                items(visible, key = { it }) { i ->
                     val time = choices[i].time
                     ListItem(
-                        modifier = Modifier.clickable {
-                            selection = when {
-                                i in selection -> selection.filterNot { it == i }.toIntArray()
-                                multiple -> selection + i
-                                else -> intArrayOf(i)
-                            }
-                        },
+                        modifier = Modifier.toggleable(
+                            value = i in selection,
+                            role = if (multiple) Role.Checkbox else Role.RadioButton,
+                            onValueChange = { selection = selection.toggleChoice(i, multiple) },
+                        ),
                         supportingContent = { TimeSummary(time) },
                         leadingContent = {
                             if (multiple) Checkbox(i in selection, null) else RadioButton(i in selection, null)
@@ -159,7 +176,8 @@ internal fun CopyRulePicker(agenda: Agenda, close: () -> Unit, copy: (EventRule)
 
 @Composable
 internal fun CheckRow(label: String, checked: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { change(!checked) }, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, null, Modifier.padding(12.dp))
         Text(label)
     }

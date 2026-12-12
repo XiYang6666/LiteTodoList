@@ -63,7 +63,6 @@ private fun CategoryChip(category: Category, checked: Boolean, edit: (() -> Unit
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (checked) Text("✓", style = MaterialTheme.typography.labelLarge)
             Dot(category.tint())
             Text(category.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

@@ -1,7 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
 import top.xiyang6666.lite_todo_list.android.R
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -59,7 +58,6 @@ internal fun EventRuleEditor(
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var targetJson by rememberSaveable { mutableStateOf<String?>(null) }
     val target = targetJson?.let { Json.decodeFromString<PickerTarget>(it) }
-    var adding by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf<String?>(null) }
     // An independent save can finish just before the refreshed agenda arrives.
     var created by rememberSaveable { mutableStateOf("{}") }
@@ -144,13 +142,20 @@ internal fun EventRuleEditor(
                             setSlots(slots.replaceSlot(i, literal))
                         },
                         if (slots.size > 1) ({ setSlots(slots.filterIndexed { j, _ -> i != j }) }) else null,
-                        "时段 ${i + 1}") {
+                        "时段 ${i + 1}", isSlot = true) {
                         if (draft is SlotDraft.Literal) TimeSlotEditor(draft.start, draft.end) { start, end ->
                             setSlots(slots.replaceSlot(i, SlotDraft.Literal(start, end)))
                         }
                     }
                 }
-                TextButton({ adding = true }) { ActionLabel(R.drawable.ic_add, "添加时段") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton({ setSlots(slots + SlotDraft.Literal()) }) {
+                        ActionLabel(R.drawable.ic_add, "手动添加")
+                    }
+                    TextButton({ choose(PickerTarget.AppendSlots) }) {
+                        ActionLabel(R.drawable.ic_library_books, "使用已有")
+                    }
+                }
             }
         }
         EditorBlock(if (repeatId == null) null else "重复设置") {
@@ -164,11 +169,6 @@ internal fun EventRuleEditor(
                 if (rangeId != null) range?.value?.start else dateRange(from, through)?.start)
         }
     }
-    if (adding) AddSlotSheet(
-        close = { adding = false },
-        manual = { adding = false; setSlots(slots + SlotDraft.Literal()) },
-        existing = { adding = false; choose(PickerTarget.AppendSlots) },
-    )
     if (target != null) {
         val json = creating
         if (json == null) {
@@ -183,35 +183,18 @@ internal fun EventRuleEditor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddSlotSheet(close: () -> Unit, manual: () -> Unit, existing: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = close) {
-        Text("添加时段", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
-        ListItem(
-            modifier = Modifier.clickable(onClick = manual),
-            leadingContent = { Icon(painterResource(R.drawable.ic_edit), null) },
-            supportingContent = { Text("设置独立的时间段") },
-        ) { Text("手动填写") }
-        ListItem(
-            modifier = Modifier.clickable(onClick = existing),
-            leadingContent = { Icon(painterResource(R.drawable.ic_library_books), null) },
-            supportingContent = { Text("从共享库或已有事件中选择") },
-        ) { Text("使用已有") }
-    }
-}
-
 @Composable
 private fun FieldControls(
     id: String?, time: SharedTime?, choose: () -> Unit, create: () -> Unit, detach: () -> Unit,
-    remove: (() -> Unit)? = null, label: String, content: @Composable () -> Unit,
+    remove: (() -> Unit)? = null, label: String, isSlot: Boolean = false, content: @Composable () -> Unit,
 ) {
     var details by rememberSaveable(id) { mutableStateOf(false) }
     if (id == null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(choose) { ActionLabel(R.drawable.ic_library_books, "使用已有") }
+            if (!isSlot) TextButton(choose) { ActionLabel(R.drawable.ic_library_books, "使用已有") }
             MoreMenu { hide ->
+                if (isSlot) MenuAction("替换当前时段", hide, icon = R.drawable.ic_swap_horiz, action = choose)
                 MenuAction("保存到共享库", hide, icon = R.drawable.ic_bookmark_add, action = create)
                 if (remove != null) MenuAction("移除时段", hide, destructive = true, icon = R.drawable.ic_delete_outline, action = remove)
             }

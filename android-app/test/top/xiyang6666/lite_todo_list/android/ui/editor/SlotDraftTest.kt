@@ -49,6 +49,7 @@ class SlotDraftTest {
         val rows = initial.replaceSlot(0, edited)
         val replaced = rows.applySlots(first, listOf(linked))
         assertEquals(listOf<SlotDraft>(SlotDraft.Reference(id)), replaced)
+        assertEquals(rows, rows.applySlots(PickerTarget.AppendSlots, emptyList()))
         val appended = rows.applySlots(PickerTarget.AppendSlots, listOf(copied, linked))
         assertEquals(listOf(edited, SlotDraft.Literal(lesson.value), SlotDraft.Reference(id)), appended)
         assertEquals(appended, appended.applySlots(first, emptyList()))
