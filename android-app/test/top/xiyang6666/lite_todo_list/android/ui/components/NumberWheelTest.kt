@@ -7,6 +7,8 @@ class NumberWheelTest {
     @Test
     fun emphasisChangesContinuouslyAcrossTheSelectionBoundary() {
         assertEquals(1f, wheelProgress(0f, 48))
+        assertEquals(0.84375f, wheelProgress(12f, 48))
+        assertEquals(0.15625f, wheelProgress(-36f, 48))
         assertEquals(0.5f, wheelProgress(-24f, 48))
         assertEquals(0.5f, wheelProgress(24f, 48))
         assertEquals(0f, wheelProgress(65f, 48))

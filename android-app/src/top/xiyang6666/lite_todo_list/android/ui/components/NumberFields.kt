@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -86,8 +88,10 @@ internal fun wheelValue(first: Int, count: Int, index: Int, cyclic: Boolean): In
 internal fun wheelWindowStart(range: IntRange, value: Int, count: Int): Int =
     (value.toLong() - count / 2).coerceIn(range.first.toLong(), range.last.toLong() - count + 1).toInt()
 
-internal fun wheelProgress(offset: Float, rowSize: Int): Float =
-    (1f - abs(offset) / rowSize).coerceIn(0f, 1f)
+internal fun wheelProgress(offset: Float, rowSize: Int): Float {
+    val t = (1f - abs(offset) / rowSize).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
 
 internal class NumberWheelState(
     val range: IntRange,
@@ -113,6 +117,12 @@ internal class NumberWheelState(
     }
 
     fun valueAt(index: Int): Int = wheelValue(windowStart.intValue, valueCount, index, cyclic)
+
+    suspend fun center(index: Int) {
+        val rows = index - list.firstVisibleItemIndex
+        val delta = rows * rowPixels.toFloat() - list.firstVisibleItemScrollOffset
+        list.animateScrollBy(delta, tween(FIELD_MS))
+    }
 
     fun jumpTo(value: Int) {
         val target = value.coerceIn(range)
@@ -176,7 +186,7 @@ internal fun NumberWheel(
                     CustomAccessibilityAction("$name$title") {
                         val next = state.selectedIndex + direction
                         if (next !in 0 until state.itemCount) false else {
-                            scope.launch { state.list.animateScrollToItem(next) }
+                            scope.launch { state.center(next) }
                             true
                         }
                     }
@@ -201,7 +211,7 @@ internal fun NumberWheel(
                     Box(
                         Modifier.fillMaxWidth().height(rowHeight)
                             .semantics { selected = index == state.selectedIndex }
-                            .clickable { scope.launch { state.list.animateScrollToItem(index) } },
+                            .clickable { scope.launch { state.center(index) } },
                         contentAlignment = Alignment.Center,
                     ) {
                         val colors = MaterialTheme.colorScheme
