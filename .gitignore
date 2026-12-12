@@ -1,6 +1,9 @@
 /.env
 /.env.*
 .idea/
+!/.idea/
+/.idea/*
+!/.idea/inspectionProfiles/
 /.local/
 /build/
 *.iml
