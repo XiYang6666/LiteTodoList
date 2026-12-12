@@ -52,22 +52,35 @@ internal class WeekScrollConnection(
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (source == NestedScrollSource.UserInput && available.x != 0f) {
+        // A fling needs to see the unconsumed distance to stop at the edge.
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (available.x != 0f) {
             pull = (pull + available.x).coerceIn(-width, width)
         }
         return Offset(available.x, 0f)
     }
 
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        if (pull == 0f || release?.isActive == true) return Velocity.Zero
+        // Release immediately, without feeding outward velocity back into a stretched grid.
+        val outward = pull * available.x > 0f
+        rebound(0f)
+        return if (outward) Velocity(available.x, 0f) else Velocity.Zero
+    }
+
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-        if (pull != 0f || available.x != 0f) {
-            release?.cancel()
-            val velocity = available.x.coerceIn(-4f * width, 4f * width)
-            release = scope.launch {
-                animate(pull, 0f, initialVelocity = velocity, animationSpec = spring(stiffness = 400f)) { value, _ ->
-                    pull = value
-                }
-            }
+        // Only a fling that reached the edge after lift-off needs an impact animation.
+        if (available.x != 0f && release?.isActive != true) {
+            rebound(available.x.coerceIn(-4f * width, 4f * width))
         }
         return Velocity(available.x, 0f)
+    }
+
+    private fun rebound(velocity: Float) {
+        release = scope.launch {
+            animate(pull, 0f, initialVelocity = velocity, animationSpec = spring(stiffness = 650f)) { value, _ ->
+                pull = value
+            }
+        }
     }
 }

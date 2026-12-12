@@ -45,16 +45,30 @@ class WeekScrollTest {
         val consumed = edge.onPostScroll(
             Offset.Zero, Offset(-20f, 5f), NestedScrollSource.SideEffect,
         )
-        assertEquals(Offset(-20f, 0f), consumed)
+        assertEquals(Offset.Zero, consumed)
         assertEquals(0f, edge.stretch)
         assertEquals(Velocity(120f, 0f), edge.onPostFling(Velocity.Zero, Velocity(120f, 50f)))
         repeat(4) { yield() }
         assertTrue(edge.stretch > 0f)
         repeat(80) { yield() }
         assertEquals(0f, edge.stretch)
-        edge.onPostScroll(Offset.Zero, Offset(-150f, 0f), NestedScrollSource.UserInput)
-        edge.onPostFling(Velocity.Zero, Velocity.Zero)
-        repeat(80) { yield() }
+    }
+
+    @Test
+    fun stretchedGridReboundsBeforeFlingFinishesEvenOnRepeatedFastSwipes() = runBlocking(FrameClock()) {
+        val edge = WeekScrollConnection(this, 400)
+        val drag = NestedScrollSource.UserInput
+        for (speed in listOf(-9000f, -8000f, 9000f, 0f)) {
+            val delta = Offset(if (speed < 0) -300f else 300f, 0f)
+            val consumed = edge.onPreScroll(delta, drag)
+            edge.onPostScroll(Offset.Zero, delta - consumed, drag)
+            val before = kotlin.math.abs(edge.stretch)
+            assertEquals(Velocity(speed, 0f), edge.onPreFling(Velocity(speed, 40f)))
+            repeat(5) { yield() }
+            assertTrue(kotlin.math.abs(edge.stretch) < before)
+            edge.onPostFling(Velocity(speed, 0f), Velocity.Zero)
+        }
+        repeat(60) { yield() }
         assertEquals(0f, edge.stretch)
     }
 }
