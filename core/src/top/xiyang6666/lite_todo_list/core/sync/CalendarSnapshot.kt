@@ -1,6 +1,7 @@
 package top.xiyang6666.lite_todo_list.core.sync
 
 import kotlinx.datetime.DateTimeUnit
+import top.xiyang6666.lite_todo_list.core.model.orderedCategoryIds
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
@@ -30,7 +31,11 @@ data class CalendarSnapshot(
     val generatedAt: Instant,
     val events: List<CalendarEvent>,
     val todos: List<CalendarTodo>,
+    val categories: List<CalendarCategory> = emptyList(),
 )
+
+@Serializable
+data class CalendarCategory(val id: Uuid, val name: String, val hue: Int)
 
 @Serializable
 data class CalendarEvent(
@@ -40,6 +45,7 @@ data class CalendarEvent(
     val start: Instant? = null,
     val endExclusive: Instant? = null,
     val description: String = "",
+    val categoryId: Uuid? = null,
 )
 
 @Serializable
@@ -51,6 +57,7 @@ data class CalendarTodo(
     val publishAt: Instant? = null,
     val description: String = "",
     val deadlineAtEndOfDay: Boolean = false,
+    val categoryId: Uuid? = null,
 )
 
 /** Projects one account's current protocol records into a device calendar snapshot. */
@@ -101,10 +108,19 @@ internal fun projectCalendarSnapshot(
         }
     }
 
+    val categories = records.mapNotNull { (id, value) ->
+        (value as? RecordValue.Category)?.let { id to it.category }
+    }.toMap()
+    val order = records.firstNotNullOfOrNull { (_, value) -> (value as? RecordValue.CategoryOrder)?.categoryIds }
     return CalendarSnapshot(
         dates.start, dates.endInclusive, displayZone.id, generatedAt,
-        events.sortedWith(eventOrder),
-        todos.values.sortedWith(compareBy({ it.deadline }, { it.id })),
+        events.sortedWith(eventOrder).map { it.copy(categoryId = it.categoryId?.takeIf(categories::containsKey)) },
+        todos.values.sortedWith(compareBy({ it.deadline }, { it.id }))
+            .map { it.copy(categoryId = it.categoryId?.takeIf(categories::containsKey)) },
+        orderedCategoryIds(categories, order.orEmpty()).map { id ->
+            val category = categories.getValue(id)
+            CalendarCategory(id, category.name, category.hue)
+        },
     )
 }
 
@@ -138,13 +154,13 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
         return event.occurrences(candidates).mapNotNull { occurrence ->
             when (occurrence) {
                 is EventOccurrence.AllDay -> if (occurrence.date in dates) {
-                    CalendarEvent(eventId, event.title, occurrence.date, description = event.description)
+                    CalendarEvent(eventId, event.title, occurrence.date, description = event.description, categoryId = event.categoryId)
                 } else null
                 is EventOccurrence.Timed -> if (start < endExclusive &&
                     occurrence.start < endExclusive && occurrence.endExclusive > start) {
                     val displayDate = maxOf(dates.start, occurrence.start.toLocalDateTime(zone).date)
                     CalendarEvent(eventId, event.title, displayDate,
-                        occurrence.start, occurrence.endExclusive, event.description)
+                        occurrence.start, occurrence.endExclusive, event.description, event.categoryId)
                 } else null
             }
         }
@@ -181,4 +197,4 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
 }
 
 private fun Todo.snapshot(id: String, deadlineAtEndOfDay: Boolean = false): CalendarTodo =
-    CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay)
+    CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay, categoryId)

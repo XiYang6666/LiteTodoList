@@ -35,6 +35,42 @@ import kotlin.time.Instant
 
 class AgendaTest {
     @Test
+    fun categoryFilterCoversOverdueEventsTemplatesAndMissingReferences() {
+        val now = Instant.parse("2026-12-09T12:00:00Z")
+        val core = LiteTodoListCore(clock = object : Clock { override fun now() = now })
+        val day = LocalDate(2026, 12, 9)
+        val a = core.createCategory("工作", 210)
+        val b = core.createCategory("学习", 90)
+        val todo = Todo("过期", "", now - 1.hours, TodoStatus.INCOMPLETE, categoryId = a)
+        core.saveTodo(todo)
+        core.saveTodo(todo.copy(title = "未分类", categoryId = null))
+        core.saveTodo(todo.copy(title = "完成", categoryId = b, status = TodoStatus.COMPLETED))
+        core.saveEvent(Event("事件", "", listOf(EventRule(day..day, EventDaySchedule.AllDay, Recurrence.Daily)), categoryId = a))
+        val publication = TodoPublicationRule(day..day, Recurrence.Daily, setOf(LocalTime(9, 0)))
+        core.saveTodoTemplate(top.xiyang6666.lite_todo_list.core.model.TodoTemplate(
+            "模板", "", listOf(publication), "UTC", DeadlineRule.Elapsed(1.hours), b))
+        fun agenda() = core.agenda(HomeFilters(), CalendarSelection(), now, TimeZone.UTC)
+        val before = agenda()
+        core.reorderCategories(before.categories.keys.toList().reversed())
+        val all = agenda()
+        assertTrue(before != all)
+        assertEquals(before.categories.keys.toList().reversed(), all.categories.keys.toList())
+        assertSame(all, all.filteredByCategory(emptySet()))
+        val work = all.filteredByCategory(setOf(a))
+        assertEquals("过期", work.overdueTodos.single().title)
+        assertEquals("事件", work.eventDefinitions.single().item.title)
+        assertTrue(work.templates.isEmpty())
+        val other = all.filteredByCategory(setOf(null, b))
+        assertEquals("未分类", other.overdueTodos.single().title)
+        assertEquals(1, other.templates.size)
+        assertTrue(other.eventDefinitions.isEmpty())
+        core.deleteCategory(a)
+        val unassigned = agenda().filteredByCategory(setOf(null))
+        assertEquals(2, unassigned.overdueTodos.size)
+        assertEquals(1, unassigned.eventDefinitions.size)
+    }
+
+    @Test
     fun calendarPeriodsReuseNeighborsAndRefreshAfterDeletion() = runBlocking {
         val core = LiteTodoListCore()
         val now = Instant.parse("2026-12-12T12:00:00Z")

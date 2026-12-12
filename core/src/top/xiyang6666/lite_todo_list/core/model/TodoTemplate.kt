@@ -18,6 +18,7 @@ data class TodoTemplate(
     val rules: List<TodoPublicationRule>,
     val zoneId: String,
     val deadlineRule: DeadlineRule,
+    val categoryId: Uuid? = null,
 ) {
     init {
         require(rules.isNotEmpty()) { "A template needs at least one rule" }
@@ -47,7 +48,7 @@ data class TodoTemplate(
 
     internal fun occurrence(templateId: Uuid, date: LocalDate, publishAt: Instant, zone: TimeZone): TodoOccurrence? {
         val (deadline, atEndOfDay) = deadlineRule.resolve(publishAt, zone) as? DeadlineResolution.Resolved ?: return null
-        val todo = Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt)
+        val todo = Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt, categoryId)
         return TodoOccurrence(TodoOccurrenceId(templateId, publishAt), date, todo, atEndOfDay)
     }
 

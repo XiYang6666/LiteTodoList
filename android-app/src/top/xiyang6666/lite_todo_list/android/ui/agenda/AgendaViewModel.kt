@@ -159,14 +159,28 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun saveTodo(id: Uuid?, title: String, description: String, deadline: Instant, publishAt: Instant?) =
+    fun saveTodo(id: Uuid?, title: String, description: String, deadline: Instant, publishAt: Instant?, categoryId: Uuid?) =
         saveEditor("保存待办失败") {
-            if (id == null) this.saveTodo(Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt))
+            if (id == null) this.saveTodo(Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt, categoryId))
             else {
                 val previous = todoList.first { it.meta.id == id }.item
-                this.saveTodo(previous.copy(title = title, description = description, deadline = deadline, publishAt = publishAt), id)
+                this.saveTodo(previous.copy(title = title, description = description, deadline = deadline, publishAt = publishAt, categoryId = categoryId), id)
             }
         }
+
+    suspend fun saveCategory(id: Uuid?, name: String, hue: Int): Uuid {
+        val active = checkNotNull(session)
+        val saved = withContext(Dispatchers.IO) {
+            if (id == null) active.core.createCategory(name, hue)
+            else id.also { active.core.updateCategory(it, name, hue) }
+        }
+        if (session === active) refresh()
+        return saved
+    }
+
+    fun removeCategory(id: Uuid) = change("删除分类失败") { deleteCategory(id) }
+
+    fun sortCategories(ids: List<Uuid>) = change("分类已变化，请重新排序") { reorderCategories(ids) }
 
     fun deleteTodo(id: Uuid) = change("删除待办失败") { delete(id) }
 

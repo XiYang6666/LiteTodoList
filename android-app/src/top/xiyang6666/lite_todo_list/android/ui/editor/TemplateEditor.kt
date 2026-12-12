@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryPicker
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -59,6 +60,7 @@ internal fun TemplateEditor(
     deviceZone: TimeZone,
     history: TodoTemplateHistory?,
     saveState: EditorSave,
+    category: CategoryPicker,
     close: () -> Unit,
     save: (TodoTemplate) -> Unit,
 ) {
@@ -98,7 +100,7 @@ internal fun TemplateEditor(
         return
     }
 
-    val dirty = title != template?.title.orEmpty() || description != template?.description.orEmpty() ||
+    val dirty = category.dirty || title != template?.title.orEmpty() || description != template?.description.orEmpty() ||
         zone != (template?.zoneId ?: deviceZone.id) || deadlineDraft != initialDeadline || rules != template?.rules.orEmpty()
     EditorForm(
         title = if (template == null) "新建待办模板" else "编辑待办模板",
@@ -121,7 +123,7 @@ internal fun TemplateEditor(
                 deadlineError = invalid.message ?: "请检查模板中的截止规则"
                 return@submit
             }
-            val draft = TodoTemplate(title.trim(), description.trim(), rules, checkNotNull(zoneId), deadline)
+            val draft = TodoTemplate(title.trim(), description.trim(), rules, checkNotNull(zoneId), deadline, category.id)
             val now = Clock.System.now()
             previewStart = maxOf(now, history?.revisions?.last()?.effectiveAt ?: now).toString()
             previewTemplateJson = Json.encodeToString(draft)
@@ -132,6 +134,7 @@ internal fun TemplateEditor(
                 Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true, isError = errorField == "title")
             EditorError("请输入标题".takeIf { errorField == "title" })
             OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("备注") })
+            category.Field()
         }
         EditorBlock("发布规则") {
             OutlinedTextField(zone, { zone = it; if (errorField == "zone") errorField = null },

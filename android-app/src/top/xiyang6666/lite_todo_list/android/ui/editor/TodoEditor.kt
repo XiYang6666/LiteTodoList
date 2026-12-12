@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryPicker
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ internal fun TodoEditor(
     zone: TimeZone,
     todo: CalendarTodo?,
     saveState: EditorSave,
+    category: CategoryPicker,
     onDismiss: () -> Unit,
     onSave: (String, String, Instant, Instant?) -> Unit,
 ) {
@@ -54,7 +56,7 @@ internal fun TodoEditor(
     val time = LocalTime.parse(timeText)
     val publication =
         if (scheduled) LocalDateTime(LocalDate.parse(publicationDate), LocalTime.parse(publicationTime)) else null
-    val dirty = title != todo?.title.orEmpty() || description != todo?.description.orEmpty() ||
+    val dirty = category.dirty || title != todo?.title.orEmpty() || description != todo?.description.orEmpty() ||
             date != (initialDeadline?.date ?: initialDay) || time != (initialDeadline?.time ?: LocalTime(23, 59)) ||
             publication != initialPublication
     val canEdit = !saveState.saving && !saveState.done
@@ -105,6 +107,7 @@ internal fun TodoEditor(
                 description, { description = it }, Modifier.fillMaxWidth(),
                 label = { Text("备注") }, enabled = canEdit
             )
+            category.Field()
         }
         EditorBlock("截止时间") {
             Text(zone.id, style = MaterialTheme.typography.bodySmall)

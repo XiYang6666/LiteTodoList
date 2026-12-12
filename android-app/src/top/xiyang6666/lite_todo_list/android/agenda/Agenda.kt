@@ -17,6 +17,7 @@ import top.xiyang6666.lite_todo_list.android.calendar.CalendarSettings
 import top.xiyang6666.lite_todo_list.android.calendar.monthWindow
 import top.xiyang6666.lite_todo_list.android.calendar.weekWindow
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.model.Category
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
@@ -82,8 +83,20 @@ internal data class Agenda(
     val deletedTodos: List<DeletedTodo>,
     val calendarDates: LocalDateRange?,
     val calendarEvents: List<CalendarEvent>,
+    val categoryEntries: List<Pair<Uuid, Category>> = emptyList(),
 ) {
+    val categories = categoryEntries.toMap()
     val overdueTodos = todos.filter { it.isOverdueAt(now) }
+
+    fun filteredByCategory(ids: Set<Uuid?>): Agenda {
+        if (ids.isEmpty()) return this
+        fun matches(id: Uuid?) = id?.takeIf { it in categories } in ids
+        return copy(
+            todos = todos.filter { matches(it.categoryId) },
+            eventDefinitions = eventDefinitions.filter { matches(it.item.categoryId) },
+            templates = templates.filter { matches(it.item.lastTemplate.categoryId) },
+        )
+    }
 }
 
 @Suppress("DestructuringDeclaration")
@@ -119,6 +132,7 @@ internal fun LiteTodoListCore.agenda(
         todayEvents = todayEvents,
         otherEvents = filteredEvents.filterNot { it.occurrenceKey() in todayKeys },
         eventDefinitions = definitions,
+        categoryEntries = categoryList.map { it.meta.id to it.item },
         todayTodos = remaining.filter { it.deadlineDate(zone) == today },
         upcomingTodos = remaining.filter {
             val date = it.deadlineDate(zone)
@@ -175,7 +189,7 @@ internal fun CalendarTodo.isOverdueAt(now: Instant): Boolean =
     status == TodoStatus.INCOMPLETE && isPublishedAt(now) && deadline <= now
 
 internal fun Todo.asCalendarTodo(id: String): CalendarTodo =
-    CalendarTodo(id, title, deadline, status, publishAt, description)
+    CalendarTodo(id, title, deadline, status, publishAt, description, categoryId = categoryId)
 
 internal fun CalendarTodo.isPublishedAt(now: Instant): Boolean = publishAt?.let { it <= now } ?: true
 

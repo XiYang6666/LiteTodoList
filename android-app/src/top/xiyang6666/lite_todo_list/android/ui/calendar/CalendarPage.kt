@@ -43,6 +43,8 @@ import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaListBlock
 import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaViewModel
 import top.xiyang6666.lite_todo_list.android.ui.agenda.EmptyLine
 import top.xiyang6666.lite_todo_list.android.ui.agenda.EventRow
+import top.xiyang6666.lite_todo_list.android.ui.agenda.LocalCategories
+import top.xiyang6666.lite_todo_list.android.ui.agenda.tint
 import top.xiyang6666.lite_todo_list.android.ui.agenda.SectionHeader
 import top.xiyang6666.lite_todo_list.android.ui.agenda.groupedAgendaRows
 import top.xiyang6666.lite_todo_list.android.ui.components.CalendarJumpForm
@@ -287,19 +289,19 @@ private fun MonthGrid(
     select: (LocalDate) -> Unit,
 ) {
     CalendarMonthGrid(selected) { day, modifier ->
-        MonthDay(day, modifier, day == selected, day == today, !events[day].isNullOrEmpty(), select)
+        MonthDay(day, modifier, day == selected, day == today, events[day].orEmpty(), select)
     }
 }
 
 @Composable
 private fun MonthDay(
-    day: LocalDate, modifier: Modifier, selected: Boolean, today: Boolean, hasEvents: Boolean, select: (LocalDate) -> Unit,
+    day: LocalDate, modifier: Modifier, selected: Boolean, today: Boolean, events: List<CalendarEvent>, select: (LocalDate) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = { select(day) },
         modifier = modifier.heightIn(min = 48.dp).semantics {
-            contentDescription = day.shortLabel() + if (hasEvents) "，有事件" else ""
+            contentDescription = day.shortLabel() + if (events.isNotEmpty()) "，有事件" else ""
         },
         shape = MaterialTheme.shapes.medium,
         color = animateColorAsState(when {
@@ -310,7 +312,12 @@ private fun MonthDay(
     ) {
         Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(day.day.toString())
-            if (hasEvents) Text("•", color = colors.primary, style = MaterialTheme.typography.labelSmall)
+            Row {
+                val categories = LocalCategories.current
+                for (category in events.map { categories[it.categoryId] }.distinct().take(3)) {
+                    Text("•", color = category?.tint() ?: colors.primary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
 }

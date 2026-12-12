@@ -5,6 +5,8 @@ import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryLabel
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
@@ -15,6 +17,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.lazy.LazyListScope
+import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryPicker
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +69,7 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) ->
                 }, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             },
             trailingContent = { EventMenu(id, open) },
-        ) { Text(event.title) }
+        ) { Column { Text(event.title); CategoryLabel(event.categoryId) } }
     }
 }
 
@@ -84,6 +87,7 @@ internal fun EventEditor(
     defaultZone: TimeZone,
     event: Event?,
     saveState: EditorSave,
+    category: CategoryPicker,
     close: () -> Unit,
     save: (Event) -> Unit,
 ) {
@@ -109,7 +113,7 @@ internal fun EventEditor(
     }
 
     val timed = rules.any { it.daySchedule is EventDaySchedule.TimeSlots }
-    val dirty = title != event?.title.orEmpty() || description != event?.description.orEmpty() ||
+    val dirty = category.dirty || title != event?.title.orEmpty() || description != event?.description.orEmpty() ||
         zone != (event?.zoneId ?: defaultZone.id) || rules != event?.rules.orEmpty()
     EditorForm(
         title = if (event == null) "新建事件" else "编辑事件",
@@ -125,7 +129,7 @@ internal fun EventEditor(
                 timed && zoneId == null -> "zone"
                 else -> null
             }
-            if (errorField == null) save(Event(title.trim(), description.trim(), rules, zoneId))
+            if (errorField == null) save(Event(title.trim(), description.trim(), rules, zoneId, category.id))
         },
     ) {
         EditorBlock("基本信息") {
@@ -133,6 +137,7 @@ internal fun EventEditor(
                 Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true, isError = errorField == "title")
             EditorError("请输入标题".takeIf { errorField == "title" })
             OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("备注") })
+            category.Field()
         }
         EditorBlock("事件规则") {
             FieldVisibility(timed) {

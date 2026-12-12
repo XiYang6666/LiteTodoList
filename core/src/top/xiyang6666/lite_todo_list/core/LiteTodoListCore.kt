@@ -23,6 +23,9 @@ import top.xiyang6666.lite_todo_list.core.sync.DeletedTodo
 import top.xiyang6666.lite_todo_list.core.sync.MemoryStateStore
 import top.xiyang6666.lite_todo_list.core.sync.OperationResult
 import top.xiyang6666.lite_todo_list.core.sync.PendingEdit
+import top.xiyang6666.lite_todo_list.core.model.Category
+import top.xiyang6666.lite_todo_list.core.model.orderedCategoryIds
+import top.xiyang6666.lite_todo_list.core.sync.CATEGORY_ORDER_ID
 import top.xiyang6666.lite_todo_list.core.sync.RecordValue
 import top.xiyang6666.lite_todo_list.core.sync.SETTINGS_ID
 import top.xiyang6666.lite_todo_list.core.sync.StateStore
@@ -46,6 +49,55 @@ class LiteTodoListCore(
         val item: T,
         val meta: Metadata,
     )
+
+    val categoryList: List<Item<Category>>
+        get() = store.read().categories()
+
+    private fun ClientState.categories(): List<Item<Category>> {
+        val categories = items(this).mapNotNull { entry ->
+            (entry.item as? RecordValue.Category)?.let { Item(it.category, entry.meta) }
+        }.associateBy { it.meta.id }
+        val order = value(CATEGORY_ORDER_ID.toString()) as? RecordValue.CategoryOrder
+        return orderedCategoryIds(categories.mapValues { it.value.item }, order?.categoryIds.orEmpty())
+            .map(categories::getValue)
+    }
+
+    fun createCategory(name: String, hue: Int): Uuid {
+        val id = Uuid.random()
+        store.update { it.saveCategory(id, Category(name.trim(), hue, clock.now())) }
+        return id
+    }
+
+    fun updateCategory(id: Uuid, name: String, hue: Int) {
+        store.update { state ->
+            val current = state.value(id.toString()) as? RecordValue.Category ?: error("Unknown category")
+            state.saveCategory(id, current.category.copy(name = name.trim(), hue = hue))
+        }
+    }
+
+    private fun ClientState.saveCategory(id: Uuid, category: Category): ClientState {
+        val previous = value(id.toString()) as? RecordValue.Category
+        if (previous?.category?.name != category.name) {
+            require(categories().none { it.item.name == category.name }) { "分类名称已存在" }
+        }
+        return save(id, RecordValue.Category(category))
+    }
+
+    fun deleteCategory(id: Uuid) {
+        store.update { state ->
+            require(state.value(id.toString()) is RecordValue.Category)
+            state.stageRecord(id, null)
+        }
+    }
+
+    fun reorderCategories(categoryIds: List<Uuid>) {
+        store.update { state ->
+            val current = state.categories().map { it.meta.id }
+            require(categoryIds.size == current.size && categoryIds.toSet() == current.toSet())
+            if (categoryIds == current) state
+            else state.stageRecord(CATEGORY_ORDER_ID, RecordValue.CategoryOrder(categoryIds.toList()))
+        }
+    }
 
     val todoList: List<Item<Todo>>
         get() = items().mapNotNull { (value, meta) ->
@@ -227,7 +279,7 @@ class LiteTodoListCore(
     }
 
     fun delete(id: Uuid) {
-        require(id != SETTINGS_ID)
+        require(id != SETTINGS_ID && id != CATEGORY_ORDER_ID)
         store.update { state ->
             when (val value = state.value(id.toString())) {
                 null -> state
@@ -322,9 +374,7 @@ class LiteTodoListCore(
         }
     }
 
-    private fun items(): List<Item<RecordValue>> {
-        @Suppress("DestructuringDeclaration")
-        val state = store.read()
+    private fun items(state: ClientState = store.read()): List<Item<RecordValue>> {
         val local = state.pending.associateBy { it.operation.key } + state.recordDrafts
         return (state.records.keys + local.keys).mapNotNull { key ->
             val edit = local[key]
@@ -360,7 +410,7 @@ class LiteTodoListCore(
     }
 
     private fun ClientState.save(id: Uuid, value: RecordValue): ClientState {
-        require(id != SETTINGS_ID)
+        require(id != SETTINGS_ID && id != CATEGORY_ORDER_ID)
         val current = value(id.toString())
         require(current == null || current::class == value::class) { "A record cannot change its type" }
         return stageRecord(id, value)

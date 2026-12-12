@@ -60,6 +60,8 @@ import top.xiyang6666.lite_todo_list.android.calendar.dayTimeLabel
 import top.xiyang6666.lite_todo_list.android.calendar.timelineBlocks
 import top.xiyang6666.lite_todo_list.android.calendar.weekSchedule
 import top.xiyang6666.lite_todo_list.android.ui.agenda.EventRow
+import top.xiyang6666.lite_todo_list.android.ui.agenda.LocalCategories
+import top.xiyang6666.lite_todo_list.android.ui.agenda.tint
 import top.xiyang6666.lite_todo_list.android.ui.components.shortLabel
 import top.xiyang6666.lite_todo_list.android.ui.components.weekdays
 
@@ -194,7 +196,7 @@ internal fun WeekTimeline(
                                 .then(if (day.date == agenda.today) Modifier.background(todayTint) else Modifier)) {
                                 val visible = if (day.allDay.size <= slots) day.allDay.size else slots - 1
                                 for (event in day.allDay.take(visible)) {
-                                    AllDayTile(event.title) { openEvent(event.eventId.toString()) }
+                                    AllDayTile(event.title, event.categoryId) { openEvent(event.eventId.toString()) }
                                 }
                                 if (day.allDay.size > slots) {
                                     val remaining = day.allDay.size - visible
@@ -284,9 +286,10 @@ internal fun WeekTimeline(
 }
 
 @Composable
-private fun AllDayTile(title: String, open: () -> Unit) {
+private fun AllDayTile(title: String, categoryId: kotlin.uuid.Uuid? = null, open: () -> Unit) {
     Surface(onClick = open, modifier = Modifier.fillMaxWidth().height(36.dp).padding(2.dp),
-        shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+        shape = MaterialTheme.shapes.small, color = LocalCategories.current[categoryId]?.tint(true) ?: MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface) {
         Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
             Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -378,7 +381,8 @@ private fun WeekDayColumn(
                     .width(laneWidth - gap * 2).height((bottom - top).coerceAtLeast(1.dp))
                     .semantics { contentDescription = "$title，$time" },
                 shape = MaterialTheme.shapes.extraSmall,
-                color = colors.secondaryContainer,
+                color = LocalCategories.current[event.categoryId]?.tint(true) ?: colors.secondaryContainer,
+                contentColor = colors.onSurface,
                 border = if (before || after) BorderStroke(1.dp, colors.primary) else null,
             ) {
                 Column(Modifier.padding(horizontal = gap)) {

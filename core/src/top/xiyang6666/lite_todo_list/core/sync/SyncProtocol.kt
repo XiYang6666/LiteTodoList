@@ -1,6 +1,7 @@
 package top.xiyang6666.lite_todo_list.core.sync
 
 import kotlinx.datetime.TimeZone
+import top.xiyang6666.lite_todo_list.core.model.Category as CategoryModel
 import kotlinx.serialization.Serializable
 import top.xiyang6666.lite_todo_list.core.model.Event as EventModel
 import top.xiyang6666.lite_todo_list.core.model.Todo as TodoModel
@@ -12,6 +13,17 @@ import kotlin.uuid.Uuid
 
 @Serializable
 sealed interface RecordValue {
+    @Serializable
+    data class Category(val category: CategoryModel) : RecordValue
+
+    @Serializable
+    data class CategoryOrder(val categoryIds: List<Uuid>) : RecordValue {
+        init {
+            require(categoryIds.distinct().size == categoryIds.size)
+            require(SETTINGS_ID !in categoryIds && CATEGORY_ORDER_ID !in categoryIds)
+        }
+    }
+
     @Serializable
     data class Todo(val todo: TodoModel) : RecordValue
 
@@ -49,6 +61,7 @@ data class SyncOperation(
     val value: RecordValue?,
 ) {
     init {
+        require((recordId == CATEGORY_ORDER_ID) == (value is RecordValue.CategoryOrder))
         require(baseVersion == null || baseVersion > 0)
         require(if (recordId == SETTINGS_ID) value is RecordValue.Settings else value !is RecordValue.Settings)
         require(value !is RecordValue.TodoOccurrence || value.occurrence.id.templateId == recordId)
@@ -80,6 +93,7 @@ fun interface SyncTransport {
     fun exchange(request: SyncRequest): SyncResponse
 }
 
+internal val CATEGORY_ORDER_ID = Uuid.parse("ffffffff-ffff-ffff-ffff-ffffffffffff")
 internal val SETTINGS_ID: Uuid = Uuid.NIL
 
 internal fun TodoOccurrenceId.recordKey(): String = "$templateId/$publishAt"

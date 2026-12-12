@@ -5,6 +5,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
+import kotlin.uuid.Uuid
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
@@ -17,6 +18,7 @@ data class Event(
     val description: String,
     val rules: List<EventRule>,
     val zoneId: String? = null,
+    val categoryId: Uuid? = null,
 ) {
     init {
         require(rules.isNotEmpty()) { "An event needs at least one rule" }

@@ -79,6 +79,12 @@ class SyncServer(
             (operation.value is RecordValue.Todo || operation.value == null)) {
             return account.withReceipt(operation, OperationResult.Applied(current.version))
         }
+        val previous = current?.value
+        val next = operation.value
+        if (previous != null && next != null && (previous is RecordValue.Category || next is RecordValue.Category)) {
+            require(previous is RecordValue.Category && next is RecordValue.Category)
+            require(previous.category.createdAt == next.category.createdAt)
+        }
         val previousTemplate = current?.value as? RecordValue.TodoTemplateHistory
         if (previousTemplate != null) {
             val template = requireNotNull(operation.value as? RecordValue.TodoTemplateHistory) {

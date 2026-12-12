@@ -62,14 +62,16 @@ $env:LITE_TODO_TOKEN = [guid]::NewGuid().ToString()
 生产接入可向 `calendarServer` 注入账号解析函数。两个接口均要求 `Authorization: Bearer <token>`。
 
 - `POST /sync/v1` 使用公共库的 `SyncRequest` 与 `SyncResponse`
-  ，通过游标拉取服务端变更。客户端离线编辑会保存在本机。待办、待办模板和事件尚未发送的变更会按记录合并，待办模板合并时保留完整修订历史。已发送的请求可用原操作
+  ，通过游标拉取服务端变更。客户端离线编辑会保存在本机。待办、待办模板、事件、分类和分类顺序尚未发送的变更会按记录合并，待办模板合并时保留完整修订历史。已发送的请求可用原操作
   ID 重试，版本冲突可由客户端选择保留本机版本或采用服务端版本。
 - `GET /calendar/v1/snapshot?from=2026-12-01&to=2026-12-31&zone=Asia%2FShanghai` 返回事件实例以及查询范围内的待办（包括重复待办实例），供客户端和电子日历读取。起止日期都计入范围，跨度受 `LITE_TODO_MAX_SNAPSHOT_DAYS` 限制。省略 `zone`
   时使用账号默认时区，账号未设置时使用 UTC。
 
 同步记录用 `RecordValue.Todo` 表示手动待办，`RecordValue.Event` 表示事件，`RecordValue.TodoTemplateHistory` 表示待办模板修订历史，`RecordValue.TodoOccurrence` 表示重复待办实例。事件规则的日内时段保存在 `TimeSlots.slots` 中。待办状态使用 `INCOMPLETE`（未完成）、`COMPLETED`（已完成）和 `SKIPPED`（已跳过）。
 
-客户端与服务端需要一起升级。旧版同步消息和使用旧命名的 JSON 状态需要转换为新格式，项目未提供自动迁移。
+分类通过 `RecordValue.Category` 保存名称、色相（0～359）和创建时间，使用记录 UUID 作为分类 ID。账号的 `RecordValue.CategoryOrder` 在保留 UUID `ffffffff-ffff-ffff-ffff-ffffffffffff` 下单独保存手动顺序。未参与排序的分类按创建时间、UUID 追加。快照的 `categories` 按此顺序返回 ID、名称和色相，事件和待办通过 `categoryId` 关联分类。删除分类会保留历史记录中的引用，找不到分类时按未分类显示。
+
+已有待办、模板、事件缺少 `categoryId` 时默认为未分类。旧客户端无法识别新增的分类同步记录，使用分类前请升级客户端和服务端。旧版同步消息和使用旧命名的 JSON 状态需要转换为新格式，项目未提供自动迁移。
 
 ## 用 Docker 部署服务端
 
@@ -100,6 +102,14 @@ Compose 将状态文件 `/var/lib/litetodo/server-state.json` 存入 `server-dat
 首页「本周」与周历共用每周起始日，默认周一。「本月」按自然月计算。「未来 7 天」和「未来 30 天」从今天起滚动计算，分别覆盖今天及其后的 6 天或 29 天。
 
 代码中保存和还原待办使用 `saveTodo` 和 `restoreTodo`。查询手动待办使用 `publishedManualTodos` 和 `scheduledManualTodos`，查询重复待办实例使用 `publishedTodoOccurrences` 和 `scheduledTodoOccurrences`。
+
+### 分类
+
+待办、模板和事件共用一组分类，每项可选一个分类。在编辑器中点「＋」可新建并选中分类。修改模板分类只影响之后发布的待办。重复事件的所有时段沿用事件分类。
+
+- 点分类按钮筛选，再点取消。可同时选中多个分类和「未分类」，不选时显示所有分类。待办的状态筛选会同时生效。各页面独立保留筛选条件，不随账号同步。
+- 点分类栏右侧「＋」新建，长按分类按钮编辑名称和颜色。页面菜单中的「管理分类」支持拖动左侧手柄排序，也可从行尾菜单上移、下移或删除。删除分类会保留相关内容。
+- 分类顺序在各页面共用，随账号同步。两台设备同时修改顺序时，可在「处理同步冲突」中比较两端顺序并选择保留哪个版本。
 
 ### 重复设置和截止时间
 
