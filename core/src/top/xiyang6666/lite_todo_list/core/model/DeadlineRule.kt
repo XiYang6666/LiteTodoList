@@ -132,10 +132,8 @@ private fun DeadlineRule.Calendar.targetDate(publicationDate: LocalDate): LocalD
         .let { first -> dayOfMonth(first, day) }
     is DeadlineRule.NthWeekdayInMonth -> publicationDate.monthStart().plus(months, DateTimeUnit.MONTH)
         .let { first -> nthWeekday(first, ordinal, weekday) }
-    is DeadlineRule.DayInYearMonth -> publicationDate.monthInYear(month, years)
-        .let { first -> dayOfMonth(first, day) }
-    is DeadlineRule.NthWeekdayInYearMonth -> publicationDate.monthInYear(month, years)
-        .let { first -> nthWeekday(first, ordinal, weekday) }
+    is DeadlineRule.DayInYearMonth -> dayOfMonth(publicationDate.monthInYear(month, years), day)
+    is DeadlineRule.NthWeekdayInYearMonth -> nthWeekday(publicationDate.monthInYear(month, years), ordinal, weekday)
 }
 
 private fun LocalDate.weekStart(): LocalDate = minus(dayOfWeek.ordinal, DateTimeUnit.DAY)

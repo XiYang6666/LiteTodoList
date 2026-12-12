@@ -100,6 +100,7 @@ class TodoSyncCoalescingTest {
     }
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun revertingToConfirmedValueWhileAnUploadIsInFlightGetsSentAfterReceipt() {
         val store = MemoryStateStore(ClientState())
         val core = LiteTodoListCore(store)

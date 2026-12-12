@@ -34,7 +34,7 @@ data class TodoTemplate(
         val start = after.toLocalDateTime(zone).date
         val upcoming = rules.flatMap { rule ->
             rule.publications(start..rule.dateRange.endInclusive, zone)
-                .map { it.second }
+                .map { (_, publishAt) -> publishAt }
                 .filter { it > after }
                 .distinct()
                 .take(limit)
@@ -46,9 +46,9 @@ data class TodoTemplate(
     }
 
     internal fun occurrence(templateId: Uuid, date: LocalDate, publishAt: Instant, zone: TimeZone): TodoOccurrence? {
-        val due = deadlineRule.resolve(publishAt, zone) as? DeadlineResolution.Resolved ?: return null
-        val todo = Todo(title, description, due.deadline, TodoStatus.INCOMPLETE, publishAt)
-        return TodoOccurrence(TodoOccurrenceId(templateId, publishAt), date, todo, due.atEndOfDay)
+        val (deadline, atEndOfDay) = deadlineRule.resolve(publishAt, zone) as? DeadlineResolution.Resolved ?: return null
+        val todo = Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt)
+        return TodoOccurrence(TodoOccurrenceId(templateId, publishAt), date, todo, atEndOfDay)
     }
 
     internal fun publications(dates: LocalDateRange): Sequence<Pair<LocalDate, Instant>> {

@@ -117,6 +117,7 @@ class LiteTodoListCore(
     }
 
     /** Published occurrences across the full recorded template history. */
+    @Suppress("DestructuringDeclaration")
     fun publishedTodoOccurrences(now: Instant = clock.now()): List<TodoOccurrence> {
         val items = items()
         var first: LocalDate? = null
@@ -259,6 +260,7 @@ class LiteTodoListCore(
 
     /** Uploads pending edits and pulls changes. A failed exchange leaves the operation available for retry. */
     fun synchronize(transport: SyncTransport) {
+        @Suppress("DestructuringDeclaration")
         val initial = store.read()
         repeat((initial.pending.size + initial.recordDrafts.size).coerceAtLeast(1)) {
             val prepared = store.update { it.prepareUpload() }
@@ -297,6 +299,7 @@ class LiteTodoListCore(
         return copy(pending = edits)
     }
 
+    @Suppress("DestructuringDeclaration")
     private fun resolve(key: String, keepLocal: Boolean) {
         store.update { state ->
             val migrated = state.migrateRecordDrafts()
@@ -320,6 +323,7 @@ class LiteTodoListCore(
     }
 
     private fun items(): List<Item<RecordValue>> {
+        @Suppress("DestructuringDeclaration")
         val state = store.read()
         val local = state.pending.associateBy { it.operation.key } + state.recordDrafts
         return (state.records.keys + local.keys).mapNotNull { key ->

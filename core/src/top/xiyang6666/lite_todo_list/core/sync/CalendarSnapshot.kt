@@ -54,6 +54,7 @@ data class CalendarTodo(
 )
 
 /** Projects one account's current protocol records into a device calendar snapshot. */
+@Suppress("DestructuringDeclaration")
 fun buildCalendarSnapshot(
     records: Collection<VersionedRecord>,
     dates: LocalDateRange,
@@ -90,6 +91,7 @@ internal fun projectCalendarSnapshot(
     }
     // A stored instance takes precedence over the generated instance, including its original dates.
     for ((_, value) in records) {
+        @Suppress("DestructuringDeclaration")
         val occurrence = (value as? RecordValue.TodoOccurrence)?.occurrence ?: continue
         val key = occurrence.id.recordKey()
         if (window.includes(occurrence.todo, occurrence.deadlineAtEndOfDay)) {
@@ -134,6 +136,7 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
         }
     }
 
+    @Suppress("DestructuringDeclaration")
     fun addOccurrences(id: Uuid, history: TodoTemplateHistory, todos: MutableMap<String, CalendarTodo>) {
         if (start >= endExclusive) return
         for ((index, revision) in history.revisions.withIndex()) {

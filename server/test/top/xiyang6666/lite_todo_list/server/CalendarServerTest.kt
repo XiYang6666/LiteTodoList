@@ -47,6 +47,7 @@ import kotlin.uuid.Uuid
 
 class CalendarServerTest {
     @Test
+    @Suppress("DestructuringDeclaration")
     fun syncsCalendarDeadlinesAndFindsThemInADayEndSnapshot() = testApplication {
         application {
             calendarServer(SyncServer(MemoryStateStore(ServerState())), maxSnapshotDays = 1) { "account" }
@@ -94,6 +95,7 @@ class CalendarServerTest {
     }
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun syncAndCalendarUseTheSameAuthenticatedAccount() = testApplication {
         application {
             calendarServer(SyncServer(MemoryStateStore(ServerState())), maxSnapshotDays = 31) { token ->

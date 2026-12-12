@@ -106,6 +106,7 @@ class ScheduleQueueSyncTest {
     }
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun returningToTheConfirmedTemplateConfigurationStillUploadsIntermediateRevisions() {
         val clock = TestClock(1)
         val client = LiteTodoListCore(clock = clock)
@@ -126,6 +127,7 @@ class ScheduleQueueSyncTest {
     }
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun keepingLocalAfterTemplateConflictAppendsEveryLocalRevision() {
         val clock = TestClock(1)
         val first = LiteTodoListCore(clock = clock)

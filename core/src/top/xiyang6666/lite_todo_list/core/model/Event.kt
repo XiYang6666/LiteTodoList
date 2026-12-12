@@ -78,5 +78,5 @@ internal object LocalDateRangeSerializer : KSerializer<LocalDateRange> {
         encoder.encodeSerializableValue(bounds, Bounds(value.start, value.endInclusive))
 
     override fun deserialize(decoder: Decoder): LocalDateRange =
-        decoder.decodeSerializableValue(bounds).let { it.start..it.endInclusive }
+        decoder.decodeSerializableValue(bounds).let { (start, endInclusive) -> start..endInclusive }
 }

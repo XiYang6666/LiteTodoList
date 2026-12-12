@@ -26,6 +26,7 @@ class TodoDeletionSyncTest {
     private val todo = Todo("Draft", "", Instant.parse("2026-12-31T08:00:00Z"), TodoStatus.INCOMPLETE)
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun createThenDeleteUploadsNothingAndCanBeRestoredAfterRestart() {
         val disk = LocalClient()
         val client = disk.open()
@@ -56,6 +57,7 @@ class TodoDeletionSyncTest {
     }
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun unsentDeleteAndRestoreOnlyUploadsChangedContent() {
         val client = LiteTodoListCore()
         val id = client.saveTodo(todo)
@@ -165,6 +167,7 @@ class TodoDeletionSyncTest {
     }
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun replayOfAnOlderReceiptDoesNotOverwriteANewerRemoteEdit() {
         val first = LocalClient().open()
         val other = LiteTodoListCore()
@@ -191,6 +194,7 @@ class TodoDeletionSyncTest {
     }
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun serverAcknowledgesIdenticalWritesWithoutAddingChanges() {
         val id = Uuid.random()
         fun send(base: Long?, value: RecordValue?) =

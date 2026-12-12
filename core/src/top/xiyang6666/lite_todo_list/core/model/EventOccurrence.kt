@@ -24,6 +24,7 @@ sealed interface EventOccurrence {
 }
 
 /** Expands rules over an inclusive range of dates in the event's own calendar. */
+@Suppress("DestructuringDeclaration")
 fun Event.occurrences(dates: LocalDateRange): List<EventOccurrence> {
     val zone = zoneId?.let(TimeZone::of)
     val occurrences = mutableSetOf<EventOccurrence>()

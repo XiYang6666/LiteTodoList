@@ -52,6 +52,7 @@ class TodoPublicationTest {
     }
 
     @Test
+    @Suppress("DestructuringDeclaration")
     fun publicationSkipsNonexistentLocalTimes() {
         val gap = LocalDate(2026, 3, 8)
         val clock = TestClock("2026-03-07T00:00:00Z")
