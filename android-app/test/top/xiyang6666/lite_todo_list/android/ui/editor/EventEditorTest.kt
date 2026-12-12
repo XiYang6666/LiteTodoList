@@ -1,5 +1,8 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.core.model.FieldValue
+import top.xiyang6666.lite_todo_list.core.sync.*
+import top.xiyang6666.lite_todo_list.android.calendar.CalendarMode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -28,6 +31,40 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class EventEditorTest {
+    @Test
+    fun sharedChoicesAndEventCopiesFollowDifferentUpdates() {
+        val core = LiteTodoListCore()
+        val day = LocalDate(2026, 12, 14)
+        val tomorrow = LocalDate(2026, 12, 15)
+        val now = Instant.parse("2026-12-14T00:00:00Z")
+        fun refresh(mode: CalendarMode) = core.agenda(HomeFilters(), CalendarSelection(day, mode), now, TimeZone.UTC)
+        val range = core.saveSharedTime(SharedDateRange("Term", day..day))
+        val slot = core.saveSharedTime(SharedTimeSlot("Lesson", eventTimeSlot("09:00", "10:00")))
+        val repeat = core.saveSharedTime(SharedRecurrence("Daily", Recurrence.Daily))
+        val schedule = EventDaySchedule.TimeSlots(listOf(FieldValue.Reference(slot),
+            FieldValue.Literal(eventTimeSlot("12:00", "13:00"))))
+        val rule = EventRule(FieldValue.Reference(range), schedule, FieldValue.Reference(repeat))
+        core.saveEvent(Event("Class", "", listOf(rule), "UTC"))
+        val initial = refresh(CalendarMode.WEEK)
+        assertEquals(2, initial.todayEvents.size)
+        assertEquals(slot, initial.choices(TimeKind.SLOT, true).single().id)
+        assertEquals(listOf(null, null), initial.choices(TimeKind.SLOT, false).map { it.id })
+        val copy = initial.resolver.resolve(rule)!!.literal()
+        core.saveEvent(Event("Copy", "", listOf(copy), "UTC"))
+        core.saveSharedTime(SharedDateRange("Term", tomorrow..tomorrow), range)
+        core.saveSharedTime(SharedTimeSlot("Lesson", eventTimeSlot("14:00", "15:00")), slot)
+        core.archiveSharedTime(slot, true)
+        for (mode in listOf(CalendarMode.WEEK, CalendarMode.MONTH)) {
+            val updated = refresh(mode)
+            assertTrue(updated.choices(TimeKind.SLOT, true).isEmpty())
+            assertEquals(4, updated.choices(TimeKind.SLOT, false).size)
+            assertEquals(listOf("Copy", "Copy"), updated.todayEvents.map { it.title })
+            assertEquals(listOf("Class", "Class"), updated.eventsOn(tomorrow).map { it.title })
+            assertEquals("14:00–15:00、12:00–13:00", rule.timeSummary(updated.resolver))
+            assertEquals("09:00–10:00、12:00–13:00", copy.timeSummary(updated.resolver))
+        }
+    }
+
     @Test
     fun pickerKeepsPreciseTimeWhenItsHourAndMinuteHaveNotChanged() {
         val precise = LocalTime.parse("23:30:17.125")
