@@ -2,14 +2,15 @@ package top.xiyang6666.lite_todo_list.android.ui.editor
 
 import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
 import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
-import androidx.compose.foundation.layout.Arrangement
+import top.xiyang6666.lite_todo_list.core.model.*
+import top.xiyang6666.lite_todo_list.core.sync.EventResolver
+import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaViewModel
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryLabel
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +27,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -44,7 +44,6 @@ import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
 import top.xiyang6666.lite_todo_list.android.ui.components.MenuAction
 import top.xiyang6666.lite_todo_list.android.ui.components.MoreMenu
 import top.xiyang6666.lite_todo_list.android.ui.components.RuleCard
-import top.xiyang6666.lite_todo_list.android.ui.components.TimeField
 import top.xiyang6666.lite_todo_list.android.ui.components.shortLabel
 import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
 import top.xiyang6666.lite_todo_list.core.model.Event
@@ -64,8 +63,9 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) ->
                 val rule = event.rules.singleOrNull()
                 Text(when {
                     rule == null -> "共 ${event.rules.size} 条规则"
-                    rule.daySchedule is EventDaySchedule.TimeSlots -> rule.timeSummary()
-                    else -> rule.dateSummary() + " · 全天"
+                    agenda.resolver.resolve(rule) == null -> "共享时间不可用"
+                    rule.daySchedule is EventDaySchedule.TimeSlots -> rule.timeSummary(agenda.resolver)
+                    else -> rule.dateSummary(agenda.resolver) + " · 全天"
                 }, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             },
             trailingContent = { EventMenu(id, open) },
@@ -83,8 +83,8 @@ internal fun EventMenu(id: String, open: (String, String?) -> Unit) {
 
 @Composable
 internal fun EventEditor(
-    today: LocalDate,
-    defaultZone: TimeZone,
+    agenda: Agenda,
+    actions: AgendaViewModel,
     event: Event?,
     saveState: EditorSave,
     category: CategoryPicker,
@@ -93,28 +93,41 @@ internal fun EventEditor(
 ) {
     var title by rememberSaveable { mutableStateOf(event?.title.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(event?.description.orEmpty()) }
-    var zone by rememberSaveable { mutableStateOf(event?.zoneId ?: defaultZone.id) }
+    var zone by rememberSaveable { mutableStateOf(event?.zoneId ?: agenda.zone.id) }
     var rulesJson by rememberSaveable { mutableStateOf(Json.encodeToString(event?.rules.orEmpty())) }
     val rules = remember(rulesJson) { Json.decodeFromString<List<EventRule>>(rulesJson) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var errorField by rememberSaveable { mutableStateOf<String?>(null) }
     var discard by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    var copying by rememberSaveable { mutableStateOf(false) }
+    var seed by rememberSaveable { mutableStateOf<String?>(null) }
+    fun duplicate(rule: EventRule) {
+        seed = Json.encodeToString(rule)
+        editing = rules.size
+        copying = false
+    }
+    if (copying) {
+        CopyRulePicker(agenda, { copying = false }, ::duplicate)
+        return
+    }
     val index = editing
     if (index != null) {
-        EventRuleEditor(today, rules.getOrNull(index), { editing = null }) { rule ->
+        EventRuleEditor(agenda, actions, rules.getOrNull(index) ?: seed?.let { Json.decodeFromString<EventRule>(it) },
+            { editing = null; seed = null }) { rule ->
             val updated = rules.toMutableList()
             if (index == updated.size) updated.add(rule) else updated[index] = rule
             rulesJson = Json.encodeToString(updated)
             errorField = null
             editing = null
+            seed = null
         }
         return
     }
 
     val timed = rules.any { it.daySchedule is EventDaySchedule.TimeSlots }
     val dirty = category.dirty || title != event?.title.orEmpty() || description != event?.description.orEmpty() ||
-        zone != (event?.zoneId ?: defaultZone.id) || rules != event?.rules.orEmpty()
+        zone != (event?.zoneId ?: agenda.zone.id) || rules != event?.rules.orEmpty()
     EditorForm(
         title = if (event == null) "新建事件" else "编辑事件",
         primaryLabel = "保存事件",
@@ -146,78 +159,60 @@ internal fun EventEditor(
                 EditorError("请输入有效的时区，例如 Asia/Shanghai".takeIf { errorField == "zone" })
             }
             rules.forEachIndexed { ruleIndex, rule ->
-                RuleCard(edit = { editing = ruleIndex }, remove = {
+                val resolved = agenda.resolver.resolve(rule)
+                RuleCard(edit = { editing = ruleIndex }, duplicate = resolved?.let { { duplicate(it.literal()) } }, remove = {
                     rulesJson = Json.encodeToString(rules.filterIndexed { i, _ -> i != ruleIndex })
                     errorField = null
-                }) { EventRuleSummary(rule) }
+                }) { EventRuleSummary(rule, agenda.resolver) }
             }
-            TextButton(onClick = { editing = rules.size }) { Text("添加事件规则") }
+            FlowRow {
+                TextButton(onClick = { editing = rules.size }) { Text("添加事件规则") }
+                if (agenda.eventDefinitions.isNotEmpty()) {
+                    TextButton({ copying = true }) { Text("从已有事件复制") }
+                }
+            }
             EditorError("请至少添加一条事件规则".takeIf { errorField == "rules" })
         }
     }
     ConfirmDiscard(discard, { discard = false }, close)
 }
 
+
 @Composable
-internal fun EventRuleSummary(rule: EventRule, showConditions: Boolean = false) {
-    Text(rule.dateSummary())
-    Text(rule.timeSummary(), style = MaterialTheme.typography.bodyMedium)
-    RecurrenceSummary(rule.recurrence, showConditions)
+internal fun EventRuleSummary(rule: EventRule, resolver: EventResolver, showConditions: Boolean = false) {
+    Text(rule.dateSummary(resolver))
+    Text(rule.timeSummary(resolver), style = MaterialTheme.typography.bodyMedium)
+    val recurrence = resolver.recurrence(rule.recurrence)
+    if (recurrence == null) Text("重复规则不可用")
+    else {
+        RecurrenceSummary(recurrence, showConditions)
+        if (showConditions) IntervalHint(recurrence, resolver.dates(rule.dateRange)?.start)
+    }
+    val links = listOf(rule.dateRange, rule.recurrence) +
+        (rule.daySchedule as? EventDaySchedule.TimeSlots)?.slots.orEmpty()
+    val names = links.filterIsInstance<FieldValue.Reference>().mapNotNull { resolver.library[it.id]?.name }
+    if (names.isNotEmpty()) Text("关联 · " + names.joinToString("、"), color = MaterialTheme.colorScheme.primary)
+    if (resolver.resolve(rule) == null) EditorError("共享时间不可用，本条规则暂不显示在日历中")
 }
 
-private fun EventRule.dateSummary(): String =
-    if (dateRange.start == dateRange.endInclusive) dateRange.start.shortLabel()
-    else "${dateRange.start} 至 ${dateRange.endInclusive}"
+@Composable
+internal fun IntervalHint(recurrence: Recurrence?, start: LocalDate?) {
+    if (start != null && recurrence?.conditionGroups?.any { group ->
+            group.conditions.any { it.selector is DateSelector.Every }
+        } == true) {
+        Text("间隔重复从本条规则的开始日期 $start 起算。", style = MaterialTheme.typography.bodySmall)
+    }
+}
 
-private fun EventRule.timeSummary(): String = when (val schedule = daySchedule) {
+internal fun EventRule.dateSummary(resolver: EventResolver): String {
+    val dates = resolver.dates(dateRange) ?: return "日期范围不可用"
+    return if (dates.start == dates.endInclusive) dates.start.shortLabel() else "${dates.start} 至 ${dates.endInclusive}"
+}
+
+internal fun EventRule.timeSummary(resolver: EventResolver): String = when (val schedule = daySchedule) {
     EventDaySchedule.AllDay -> "全天"
-    is EventDaySchedule.TimeSlots -> schedule.slots.joinToString("、") { "${it.start}–${it.endLabel()}" }
-}
-
-@Composable
-private fun EventRuleEditor(today: LocalDate, rule: EventRule?, close: () -> Unit, save: (EventRule) -> Unit) {
-    val initial = rule?.daySchedule as? EventDaySchedule.TimeSlots
-    var allDay by rememberSaveable { mutableStateOf(initial == null) }
-    var slotsJson by rememberSaveable {
-        mutableStateOf(Json.encodeToString(initial?.slots?.map { it.start.toString() to it.endLabel() }
-            ?: listOf("09:00" to "10:00")))
-    }
-    val slots = remember(slotsJson) { Json.decodeFromString<List<Pair<String, String>>>(slotsJson) }
-
-    fun update(index: Int, slot: Pair<String, String>) {
-        val updated = slots.toMutableList()
-        updated[index] = slot
-        slotsJson = Json.encodeToString(updated)
-    }
-
-    ScheduleRuleForm("事件规则", rule?.dateRange ?: today..today, rule?.recurrence, close, fields = {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(allDay, { allDay = true }, label = { Text("全天") })
-            FilterChip(!allDay, { allDay = false }, label = { Text("分时段") })
-        }
-        FieldVisibility(!allDay) {
-            slots.forEachIndexed { index, (start, end) ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TimeField("开始时间", start, Modifier.weight(1f)) { update(index, it to end) }
-                    TimeField("结束时间", end, Modifier.weight(1f), allowEndOfDay = true) { update(index, start to it) }
-                }
-                if (slots.size > 1) TextButton(onClick = {
-                    slotsJson = Json.encodeToString(slots.filterIndexed { i, _ -> i != index })
-                }) { Text("移除时段 ${index + 1}") }
-            }
-            TextButton(onClick = { slotsJson = Json.encodeToString(slots + ("09:00" to "10:00")) }) { Text("添加时段") }
-        }
-    }) { dates, recurrence ->
-        val schedule = if (allDay) EventDaySchedule.AllDay else EventDaySchedule.TimeSlots(
-            slots.mapIndexed { index, (start, end) ->
-                try {
-                    eventTimeSlot(start, end)
-                } catch (invalid: IllegalArgumentException) {
-                    throw IllegalArgumentException("时段 ${index + 1} · ${invalid.message}")
-                }
-            },
-        )
-        save(EventRule(dates, schedule, recurrence))
+    is EventDaySchedule.TimeSlots -> schedule.slots.joinToString("、") { field ->
+        resolver.slot(field)?.let { "${it.start}–${it.endLabel()}" } ?: "时段不可用"
     }
 }
 

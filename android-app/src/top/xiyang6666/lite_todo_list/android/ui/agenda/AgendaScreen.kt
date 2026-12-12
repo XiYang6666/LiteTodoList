@@ -46,6 +46,7 @@ import top.xiyang6666.lite_todo_list.core.sync.CalendarEvent
 import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
 import top.xiyang6666.lite_todo_list.core.sync.RecordValue
 import kotlin.time.Instant
+import top.xiyang6666.lite_todo_list.core.sync.SharedTime
 import kotlin.uuid.Uuid
 
 private enum class Page(val title: String, val icon: Int) {
@@ -98,6 +99,9 @@ private fun AgendaTopBar(
                         closeMenu()
                         if (state.connection == null) open("syncSettings") else sync()
                     })
+                if (agenda != null && page == Page.EVENTS) {
+                    MenuAction("管理共享时间", closeMenu) { open("sharedTime") }
+                }
                 if (agenda != null) MenuAction("管理分类", closeMenu) { open("categories") }
                 MenuAction("同步设置", closeMenu) { open("syncSettings") }
                 MenuAction("日历设置", closeMenu) { open("calendarSettings") }
@@ -233,6 +237,10 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
         scope.launch { snackbar.showSnackbar("记录已不存在") }
         Unit
     }
+    if (dialog == "sharedTime" && agenda != null) {
+        top.xiyang6666.lite_todo_list.android.ui.editor.SharedTimeManager(agenda, actions, close)
+        return
+    }
     if (dialog == "categories") {
         CategoryManager(actions, close)
         return
@@ -333,7 +341,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 CategoryLabel(entry.item.categoryId)
                 if (entry.item.description.isNotBlank()) Text(entry.item.description)
                 entry.item.zoneId?.let { Text("时区 $it") }
-                entry.item.rules.forEach { EventRuleSummary(it, showConditions = true) }
+                entry.item.rules.forEach { EventRuleSummary(it, agenda.resolver, showConditions = true) }
             }
         }
         "templateDetail" -> if (agenda != null) {
@@ -359,7 +367,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             val id = editingId?.let(Uuid::parse)
             val event = agenda.eventDefinitions.firstOrNull { it.meta.id == id }?.item
             if (id != null && event == null) MissingDetail(closeMissing)
-            else EventEditor(agenda.today, agenda.zone, event, state.editorSave,
+            else EventEditor(agenda, actions, event, state.editorSave,
                 rememberCategoryPicker(event?.categoryId ?: defaultCategory, actions), close) {
                 actions.saveEvent(id, it)
             }
@@ -411,8 +419,10 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 onDismissRequest = close,
                 title = { Text("同步冲突") },
                 text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("本机版本　${conflict.local.summary(categories)}")
-                    Text("服务器版本　${conflict.remote?.value.summary(categories)}")
+                    for ((label, record) in listOf("本机版本" to conflict.local, "服务器版本" to conflict.remote?.value)) {
+                        Text("$label　${record.summary(categories)}")
+                        if (record is SharedTime) top.xiyang6666.lite_todo_list.android.ui.editor.TimeSummary(record)
+                    }
                 } },
                 confirmButton = { TextButton(onClick = { actions.resolve(conflict, true); close() }) { Text("保留本机更改") } },
                 dismissButton = { TextButton(onClick = { actions.resolve(conflict, false); close() }) { Text("采用服务器版本") } },
@@ -801,6 +811,7 @@ private fun ConfirmDialog(title: String, message: String, label: String, onDismi
 }
 
 private fun RecordValue?.summary(categories: Map<Uuid, Category>): String = when (this) {
+    is SharedTime -> "共享时间 · $name" + if (archived) "（已归档）" else ""
     is RecordValue.Category -> "分类 ${category.name} · ${category.hue}°"
     is RecordValue.CategoryOrder -> "分类顺序 " + categoryIds.mapNotNull { categories[it]?.name }.joinToString(" → ")
     is RecordValue.Todo -> "${todo.title} · ${todo.status.label()}"

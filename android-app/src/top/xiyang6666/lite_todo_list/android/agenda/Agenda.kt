@@ -7,6 +7,7 @@ import top.xiyang6666.lite_todo_list.android.calendar.CalendarMode
 import top.xiyang6666.lite_todo_list.core.sync.projectCalendarEvents
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
+import top.xiyang6666.lite_todo_list.core.sync.EventResolver
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
@@ -83,6 +84,7 @@ internal data class Agenda(
     val deletedTodos: List<DeletedTodo>,
     val calendarDates: LocalDateRange?,
     val calendarEvents: List<CalendarEvent>,
+    val resolver: EventResolver = EventResolver(),
     val categoryEntries: List<Pair<Uuid, Category>> = emptyList(),
 ) {
     val categories = categoryEntries.toMap()
@@ -110,11 +112,12 @@ internal fun LiteTodoListCore.agenda(
     val todoDates = filters.todos.window(today, settings.firstDay)
     val calendarDates = calendar.window(today, settings.firstDay)
     val todayRange = today..today
+    val resolver = EventResolver(sharedTimes)
     val definitions = eventList
     val events = definitions.map { it.meta.id to it.item }
-    val todayEvents = projectCalendarEvents(events, todayRange, zone)
+    val todayEvents = projectCalendarEvents(events, todayRange, zone, resolver)
         .sortedWith(compareBy({ it.start }, { it.eventId }))
-    val filteredEvents = if (eventDates == todayRange) todayEvents else projectCalendarEvents(events, eventDates, zone)
+    val filteredEvents = if (eventDates == todayRange) todayEvents else projectCalendarEvents(events, eventDates, zone, resolver)
     val todayKeys = todayEvents.mapTo(hashSetOf()) { it.occurrenceKey() }
     val todos = (todoList.map { (item, meta) -> item.asCalendarTodo(meta.id.toString()) } +
             publishedTodoOccurrences(now).map {
@@ -132,6 +135,7 @@ internal fun LiteTodoListCore.agenda(
         todayEvents = todayEvents,
         otherEvents = filteredEvents.filterNot { it.occurrenceKey() in todayKeys },
         eventDefinitions = definitions,
+        resolver = resolver,
         categoryEntries = categoryList.map { it.meta.id to it.item },
         todayTodos = remaining.filter { it.deadlineDate(zone) == today },
         upcomingTodos = remaining.filter {
@@ -146,13 +150,14 @@ internal fun LiteTodoListCore.agenda(
             null -> emptyList()
             todayRange -> todayEvents
             eventDates -> filteredEvents
-            else -> projectCalendarEvents(events, calendarDates, zone)
+            else -> projectCalendarEvents(events, calendarDates, zone, resolver)
         },
     )
 }
 
 /** Owned by the main thread. A full refresh replaces this cache and its source snapshot. */
 internal class CalendarPeriods(agenda: Agenda) {
+    private val resolver = agenda.resolver
     private val events = agenda.eventDefinitions.map { it.meta.id to it.item }
     private val zone = agenda.zone
     private val periods = androidx.compose.runtime.mutableStateMapOf<LocalDateRange, List<CalendarEvent>>()
@@ -164,7 +169,7 @@ internal class CalendarPeriods(agenda: Agenda) {
     }
 
     suspend fun load(dates: LocalDateRange): List<CalendarEvent> = periods.getOrPut(dates) {
-        withContext(Dispatchers.Default) { projectCalendarEvents(events, dates, zone) }
+        withContext(Dispatchers.Default) { projectCalendarEvents(events, dates, zone, resolver) }
     }
 
     suspend fun warmNeighbors(dates: LocalDateRange, mode: CalendarMode) {

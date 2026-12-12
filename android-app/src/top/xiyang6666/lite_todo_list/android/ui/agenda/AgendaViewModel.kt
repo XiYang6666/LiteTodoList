@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import top.xiyang6666.lite_todo_list.core.sync.SharedTime
 import top.xiyang6666.lite_todo_list.android.agenda.CalendarPeriods
 import android.app.Application
 import android.content.pm.PackageManager
@@ -167,6 +168,15 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
                 this.saveTodo(previous.copy(title = title, description = description, deadline = deadline, publishAt = publishAt, categoryId = categoryId), id)
             }
         }
+
+    suspend fun saveTime(id: Uuid?, time: SharedTime): Uuid {
+        val active = checkNotNull(session)
+        val saved = withContext(Dispatchers.IO) { active.core.saveSharedTime(time, id ?: Uuid.random()) }
+        if (session === active) refresh()
+        return saved
+    }
+
+    fun archiveTime(id: Uuid, archived: Boolean) = change("更新共享时间失败") { archiveSharedTime(id, archived) }
 
     suspend fun saveCategory(id: Uuid?, name: String, hue: Int): Uuid {
         val active = checkNotNull(session)
