@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import top.xiyang6666.lite_todo_list.android.agenda.CalendarPeriods
 import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Build
@@ -72,6 +73,8 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
     private val mutableState = MutableStateFlow(AgendaUiState())
     val state = mutableState.asStateFlow()
     private var session: DeviceSession? = null
+    private var periods: CalendarPeriods? = null
+    private var calendarJob: Job? = null
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
     private var connectionJob: Job? = null
@@ -87,8 +90,39 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun setCalendar(mode: CalendarMode = state.value.calendar.mode, day: LocalDate? = state.value.calendar.day) {
-        mutableState.update { it.copy(calendar = CalendarSelection(day, mode)) }
-        refresh()
+        val selection = CalendarSelection(day, mode)
+        val before = state.value
+        mutableState.update { it.copy(calendar = selection) }
+        val agenda = before.agenda ?: return
+        val dates = selection.window(agenda.today, before.calendarSettings.firstDay)
+        if (mode == before.calendar.mode && dates == agenda.calendarDates &&
+            dates == before.calendar.window(agenda.today, before.calendarSettings.firstDay)) return
+        updatePeriod(selection)
+    }
+
+    private fun updatePeriod(selection: CalendarSelection) {
+        val agenda = state.value.agenda ?: return
+        val cache = periods ?: return
+        val dates = selection.window(agenda.today, state.value.calendarSettings.firstDay)
+        calendarJob?.cancel()
+        if (dates == null) return
+        calendarJob = viewModelScope.launch {
+            try {
+                if (dates != agenda.calendarDates) {
+                    val events = cache.load(dates)
+                    mutableState.update { it.copy(agenda = agenda.copy(calendarDates = dates, calendarEvents = events)) }
+                }
+            } catch (error: Exception) {
+                displayError(error, "无法读取日历")
+                return@launch
+            }
+            try {
+                cache.warmNeighbors(dates, selection.mode)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Log.w(SYNC_LOG, "Calendar prefetch failed: ${error.javaClass.simpleName}")
+            }
+        }
     }
 
     fun moveCalendar(delta: Int) {
@@ -126,7 +160,11 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
                     active.core.agenda(snapshot.homeFilters, snapshot.calendar, Clock.System.now(),
                         TimeZone.currentSystemDefault(), snapshot.calendarSettings) to active.core.conflicts
                 }
+                calendarJob?.cancel()
+                periods = CalendarPeriods(agenda)
                 mutableState.update { it.copy(agenda = agenda, conflicts = conflicts, loading = false) }
+                // Navigation can change while the background refresh is reading the store.
+                if (state.value.calendar != snapshot.calendar) updatePeriod(state.value.calendar)
             } catch (error: Exception) {
                 displayError(error, "无法读取日程")
             }
@@ -279,6 +317,8 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         // A transport may still be returning from a blocking request. Wait before using its store again.
         syncJob?.join()
         refreshJob?.cancel()
+        calendarJob?.cancel()
+        periods = null
         session = next
         mutableState.value = AgendaUiState(connection = next.connection, homeFilters = repository.homeFilters(),
             calendarSettings = repository.calendarSettings())

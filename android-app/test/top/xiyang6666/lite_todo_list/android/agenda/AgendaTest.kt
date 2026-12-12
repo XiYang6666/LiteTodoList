@@ -1,5 +1,11 @@
 package top.xiyang6666.lite_todo_list.android.agenda
 
+import kotlinx.coroutines.runBlocking
+import kotlin.test.assertSame
+import top.xiyang6666.lite_todo_list.core.model.Event
+import top.xiyang6666.lite_todo_list.core.model.EventRule
+import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
+import top.xiyang6666.lite_todo_list.android.calendar.monthWindow
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -28,6 +34,28 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 class AgendaTest {
+    @Test
+    fun calendarPeriodsReuseNeighborsAndRefreshAfterDeletion() = runBlocking {
+        val core = LiteTodoListCore()
+        val now = Instant.parse("2026-12-12T12:00:00Z")
+        val day = LocalDate(2027, 1, 1)
+        val rule = EventRule(day..day, EventDaySchedule.AllDay, Recurrence.Daily)
+        val id = core.saveEvent(Event("元旦", "", listOf(rule)))
+        fun snapshot() = core.agenda(HomeFilters(), CalendarSelection(mode = CalendarMode.MONTH), now, TimeZone.UTC)
+        val december = snapshot()
+        val cache = CalendarPeriods(december)
+        val current = checkNotNull(december.calendarDates)
+        cache.warmNeighbors(current, CalendarMode.MONTH)
+        val january = monthWindow(day)
+        val events = cache.load(january)
+        assertEquals(core.calendarSnapshot(january, TimeZone.UTC).events, events)
+        assertEquals(id, events.single().eventId)
+        assertSame(events, cache.load(january))
+        assertSame(december.calendarEvents, cache.load(current))
+        core.delete(id)
+        assertTrue(CalendarPeriods(snapshot()).load(january).isEmpty())
+    }
+
     @Test
     @Suppress("DestructuringDeclaration")
     fun offlineCompletionSurvivesRestartAndIsVisibleOnAnotherClient() {

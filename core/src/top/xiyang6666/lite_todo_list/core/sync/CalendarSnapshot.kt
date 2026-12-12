@@ -103,9 +103,23 @@ internal fun projectCalendarSnapshot(
 
     return CalendarSnapshot(
         dates.start, dates.endInclusive, displayZone.id, generatedAt,
-        events.sortedWith(compareBy({ it.date }, { it.start }, { it.eventId.toString() })),
+        events.sortedWith(eventOrder),
         todos.values.sortedWith(compareBy({ it.deadline }, { it.id })),
     )
+}
+
+private val eventOrder = compareBy<CalendarEvent>({ it.date }, { it.start }, { it.eventId.toString() })
+
+/** Projects only event occurrences, without expanding todo templates. */
+fun projectCalendarEvents(
+    events: List<Pair<Uuid, Event>>,
+    dates: LocalDateRange,
+    zone: TimeZone,
+): List<CalendarEvent> {
+    require(!dates.isEmpty())
+    if (events.isEmpty()) return emptyList()
+    val window = CalendarWindow(dates, zone)
+    return events.flatMap { (id, event) -> window.events(id, event) }.sortedWith(eventOrder)
 }
 
 private class CalendarWindow(private val dates: LocalDateRange, private val zone: TimeZone) {

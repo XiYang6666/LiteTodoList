@@ -1,5 +1,10 @@
 package top.xiyang6666.lite_todo_list.android.agenda
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.minus
+import top.xiyang6666.lite_todo_list.android.calendar.CalendarMode
+import top.xiyang6666.lite_todo_list.core.sync.projectCalendarEvents
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
@@ -92,9 +97,11 @@ internal fun LiteTodoListCore.agenda(
     val todoDates = filters.todos.window(today, settings.firstDay)
     val calendarDates = calendar.window(today, settings.firstDay)
     val todayRange = today..today
-    val todayEvents = calendarSnapshot(todayRange, zone).events
+    val definitions = eventList
+    val events = definitions.map { it.meta.id to it.item }
+    val todayEvents = projectCalendarEvents(events, todayRange, zone)
         .sortedWith(compareBy({ it.start }, { it.eventId }))
-    val filteredEvents = if (eventDates == todayRange) todayEvents else calendarSnapshot(eventDates, zone).events
+    val filteredEvents = if (eventDates == todayRange) todayEvents else projectCalendarEvents(events, eventDates, zone)
     val todayKeys = todayEvents.mapTo(hashSetOf()) { it.occurrenceKey() }
     val todos = (todoList.map { (item, meta) -> item.asCalendarTodo(meta.id.toString()) } +
             publishedTodoOccurrences(now).map {
@@ -111,7 +118,7 @@ internal fun LiteTodoListCore.agenda(
         now = now,
         todayEvents = todayEvents,
         otherEvents = filteredEvents.filterNot { it.occurrenceKey() in todayKeys },
-        eventDefinitions = eventList,
+        eventDefinitions = definitions,
         todayTodos = remaining.filter { it.deadlineDate(zone) == today },
         upcomingTodos = remaining.filter {
             val date = it.deadlineDate(zone)
@@ -125,9 +132,36 @@ internal fun LiteTodoListCore.agenda(
             null -> emptyList()
             todayRange -> todayEvents
             eventDates -> filteredEvents
-            else -> calendarSnapshot(calendarDates, zone).events
+            else -> projectCalendarEvents(events, calendarDates, zone)
         },
     )
+}
+
+/** Owned by the main thread. A full refresh replaces this cache and its source snapshot. */
+internal class CalendarPeriods(agenda: Agenda) {
+    private val events = agenda.eventDefinitions.map { it.meta.id to it.item }
+    private val zone = agenda.zone
+    private val periods = mutableMapOf<LocalDateRange, List<CalendarEvent>>()
+
+    init {
+        agenda.calendarDates?.let { periods[it] = agenda.calendarEvents }
+    }
+
+    suspend fun load(dates: LocalDateRange): List<CalendarEvent> = periods.getOrPut(dates) {
+        withContext(Dispatchers.Default) { projectCalendarEvents(events, dates, zone) }
+    }
+
+    suspend fun warmNeighbors(dates: LocalDateRange, mode: CalendarMode) {
+        val next = dates.endInclusive.plus(1, DateTimeUnit.DAY)
+        val previous = dates.start.minus(1, DateTimeUnit.DAY)
+        val neighbors = if (mode == CalendarMode.MONTH) {
+            listOf(monthWindow(previous), monthWindow(next))
+        } else {
+            listOf(weekWindow(previous, dates.start.dayOfWeek), weekWindow(next, dates.start.dayOfWeek))
+        }
+        periods.keys.retainAll(neighbors + listOf(dates))
+        for (neighbor in neighbors) load(neighbor)
+    }
 }
 
 private fun CalendarEvent.occurrenceKey() = Triple(eventId, start ?: date, endExclusive)
