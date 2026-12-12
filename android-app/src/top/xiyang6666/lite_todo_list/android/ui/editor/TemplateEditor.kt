@@ -159,7 +159,7 @@ internal fun TemplateEditor(
     ConfirmDiscard(discard, { discard = false }, close)
 }
 
-private enum class RulePattern(val label: String) { DAILY("每天"), WEEKDAYS("每周"), ADVANCED("高级条件") }
+internal enum class RulePattern(val label: String) { DAILY("每天"), WEEKDAYS("每周"), ADVANCED("高级条件") }
 
 @Composable
 internal fun PublicationRuleSummary(rule: TodoPublicationRule, showConditions: Boolean = false) {
@@ -246,24 +246,13 @@ internal fun ScheduleRuleForm(
     fields: @Composable () -> Unit,
     apply: (LocalDateRange, Recurrence) -> Unit,
 ) {
-    val simple = (existing?.conditionGroups?.singleOrNull()?.conditions?.singleOrNull()
-        as? RecurrenceCondition.Include)?.selector as? DateSelector.DaysOfWeek
-    var pattern by rememberSaveable { mutableStateOf(when {
-        existing == null || existing == Recurrence.Daily -> RulePattern.DAILY
-        simple != null -> RulePattern.WEEKDAYS
-        else -> RulePattern.ADVANCED
-    }) }
-    var days by rememberSaveable { mutableStateOf(simple?.days.orEmpty().encodeWeekdays()) }
-    var advancedJson by rememberSaveable {
-        mutableStateOf(existing?.takeIf { it != Recurrence.Daily && simple == null }?.let { Json.encodeToString(it) })
-    }
+    val repeat = rememberRepeatDraft(existing)
     var from by rememberSaveable { mutableStateOf(initialDates.start.toString()) }
     var through by rememberSaveable { mutableStateOf(initialDates.endInclusive.toString()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var errorSection by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
 
-    val advanced = remember(advancedJson) { advancedJson?.let { Json.decodeFromString<Recurrence>(it) } }
     val dates = dateRange(from, through)
 
     EditorForm(
@@ -275,18 +264,10 @@ internal fun ScheduleRuleForm(
         enabled = dates != null && fieldsReady,
         submit = submit@{
             if (dates == null) return@submit
-            val recurrence = when (pattern) {
-                RulePattern.DAILY -> Recurrence.Daily
-                RulePattern.ADVANCED -> checkNotNull(advanced)
-                RulePattern.WEEKDAYS -> {
-                    val weekdays = days.decodeWeekdays()
-                    if (weekdays.isEmpty()) {
-                        error = "请至少选择一周中的一天"
-                        errorSection = "recurrence"
-                        return@submit
-                    }
-                    weeklyRecurrence(weekdays)
-                }
+            val recurrence = repeat.value ?: run {
+                error = "请至少选择一周中的一天"
+                errorSection = "recurrence"
+                return@submit
             }
             try {
                 apply(dates, recurrence)
@@ -302,32 +283,7 @@ internal fun ScheduleRuleForm(
             EditorError(error.takeIf { errorSection == "time" })
         }
         EditorBlock("重复设置") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (option in RulePattern.entries) {
-                    FilterChip(pattern == option, {
-                        if (option == RulePattern.ADVANCED && advancedJson == null) {
-                            val weekdays = days.decodeWeekdays()
-                            advancedJson = Json.encodeToString(
-                                if (pattern == RulePattern.WEEKDAYS && weekdays.isNotEmpty()) weeklyRecurrence(weekdays)
-                                else Recurrence.Daily,
-                            )
-                        }
-                        pattern = option
-                        if (errorSection == "recurrence") error = null
-                    }, label = { Text(option.label) })
-                }
-            }
-            when (pattern) {
-                RulePattern.DAILY -> Unit
-                RulePattern.WEEKDAYS -> WeekdayPicker(days.decodeWeekdays()) {
-                    days = it.encodeWeekdays()
-                    if (errorSection == "recurrence") error = null
-                }
-                RulePattern.ADVANCED -> AdvancedRecurrenceEditor(checkNotNull(advanced)) {
-                    advancedJson = Json.encodeToString(it)
-                    if (errorSection == "recurrence") error = null
-                }
-            }
+            RecurrenceEditor(repeat) { if (errorSection == "recurrence") error = null }
             EditorError(error.takeIf { errorSection == "recurrence" })
         }
     }
@@ -338,3 +294,66 @@ private fun weeklyRecurrence(days: Set<DayOfWeek>): Recurrence =
 
 internal fun replacePublicationTime(times: Set<LocalTime>, previous: LocalTime?, selected: LocalTime): Set<LocalTime>? =
     if (selected != previous && selected in times) null else (if (previous == null) times else times - previous) + selected
+
+internal class RepeatDraft(
+    patternState: androidx.compose.runtime.MutableState<RulePattern>,
+    daysState: androidx.compose.runtime.MutableState<String>,
+    advancedState: androidx.compose.runtime.MutableState<String?>,
+) {
+    var pattern by patternState
+    var days by daysState
+    var advancedJson by advancedState
+    val advanced get() = advancedJson?.let { Json.decodeFromString<Recurrence>(it) }
+    val value: Recurrence? get() = when (pattern) {
+        RulePattern.DAILY -> Recurrence.Daily
+        RulePattern.WEEKDAYS -> days.decodeWeekdays().takeIf { it.isNotEmpty() }?.let(::weeklyRecurrence)
+        RulePattern.ADVANCED -> advanced
+    }
+}
+
+@Composable
+internal fun rememberRepeatDraft(existing: Recurrence?): RepeatDraft {
+    val simple = (existing?.conditionGroups?.singleOrNull()?.conditions?.singleOrNull()
+        as? RecurrenceCondition.Include)?.selector as? DateSelector.DaysOfWeek
+    val pattern = rememberSaveable { mutableStateOf(when {
+        existing == null || existing == Recurrence.Daily -> RulePattern.DAILY
+        simple != null -> RulePattern.WEEKDAYS
+        else -> RulePattern.ADVANCED
+    }) }
+    val days = rememberSaveable { mutableStateOf(simple?.days.orEmpty().encodeWeekdays()) }
+    val advancedJson = rememberSaveable {
+        mutableStateOf(existing?.takeIf { it != Recurrence.Daily && simple == null }?.let { Json.encodeToString(it) })
+    }
+    return RepeatDraft(pattern, days, advancedJson)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RecurrenceEditor(draft: RepeatDraft, changed: () -> Unit = {}) = with(draft) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (option in RulePattern.entries) {
+            FilterChip(pattern == option, {
+                if (option == RulePattern.ADVANCED && advancedJson == null) {
+                    val weekdays = days.decodeWeekdays()
+                    advancedJson = Json.encodeToString(
+                        if (pattern == RulePattern.WEEKDAYS && weekdays.isNotEmpty()) weeklyRecurrence(weekdays)
+                        else Recurrence.Daily,
+                    )
+                }
+                pattern = option
+                changed()
+            }, label = { Text(option.label) })
+        }
+    }
+    when (pattern) {
+        RulePattern.DAILY -> Unit
+        RulePattern.WEEKDAYS -> WeekdayPicker(days.decodeWeekdays()) {
+            days = it.encodeWeekdays()
+            changed()
+        }
+        RulePattern.ADVANCED -> AdvancedRecurrenceEditor(checkNotNull(advanced)) {
+            advancedJson = Json.encodeToString(it)
+            changed()
+        }
+    }
+}

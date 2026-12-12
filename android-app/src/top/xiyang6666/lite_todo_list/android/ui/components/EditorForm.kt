@@ -134,14 +134,14 @@ internal fun EditorSection(title: String, divider: Boolean = false) {
 }
 
 @Composable
-internal fun EditorBlock(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun EditorBlock(title: String?, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            EditorSection(title)
+            if (title != null) EditorSection(title)
             content()
         }
     }
@@ -163,6 +163,7 @@ internal fun EditorError(message: String?) {
 internal fun RuleCard(
     edit: () -> Unit,
     remove: () -> Unit,
+    duplicate: (() -> Unit)? = null,
     summary: @Composable ColumnScope.() -> Unit,
 ) {
     OutlinedCard(onClick = edit, modifier = Modifier.fillMaxWidth()) {
@@ -170,6 +171,7 @@ internal fun RuleCard(
             Column(Modifier.weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp), content = summary)
             MoreMenu { close ->
                 MenuAction("编辑规则", close, action = edit)
+                if (duplicate != null) MenuAction("复制规则", close, action = duplicate)
                 MenuAction("移除规则", close, destructive = true, action = remove)
             }
         }
