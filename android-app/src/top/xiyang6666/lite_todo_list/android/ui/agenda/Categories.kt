@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -55,7 +56,7 @@ private fun CategoryChip(category: Category, checked: Boolean, edit: (() -> Unit
     val bg = if (checked) category.tint(true) else Color.Transparent
     Surface(
         modifier = Modifier.heightIn(min = categoryChipHeight).widthIn(max = 180.dp).clip(shape)
-            .combinedClickable(onClick = select, onLongClick = edit, onLongClickLabel = "编辑分类")
+            .combinedClickable(onClick = select, onLongClick = edit, onLongClickLabel = stringResource(R.string.edit_category))
             .semantics { selected = checked },
         shape = shape, color = bg,
         contentColor = if (!checked) colors.onSurface else if (bg.luminance() > .4f) Color.Black else Color.White,
@@ -117,7 +118,7 @@ internal fun CategoryBar(actions: AgendaViewModel, selection: Set<Uuid?>, single
                 color = MaterialTheme.colorScheme.secondaryContainer,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_add), "新建分类")
+                    androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_add), stringResource(R.string.create_category))
                 }
             }
         }
@@ -161,14 +162,14 @@ internal fun CategoryDialog(
         return
     }
     AlertDialog(onDismissRequest = { if (!saving) close() },
-        title = { Text(if (id == null) "新建分类" else "编辑分类") },
+        title = { Text(if (id == null) stringResource(R.string.create_category) else stringResource(R.string.edit_category)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(name, { name = it; error = null }, label = { Text("分类名称") },
                     singleLine = true, isError = duplicate || error != null)
                 if (duplicate || error != null) Text(if (duplicate) "分类名称已存在" else error.orEmpty(),
                     color = MaterialTheme.colorScheme.error)
-                Text("颜色  $hue°", Modifier.padding(top = 16.dp))
+                Text("色相 $hue°", Modifier.padding(top = 16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     for (h in listOf(0, 30, 55, 125, 175, 210, 265, 325)) {
                         Box(Modifier.weight(1f).height(44.dp).clickable { slider.value = h.toFloat() }
@@ -207,8 +208,8 @@ internal fun CategoryDialog(
                     error = "保存分类失败，请重试"
                 }
             }
-        }) { Text("保存") } },
-        dismissButton = { TextButton(close, enabled = !saving) { Text("取消") } })
+        }) { Text(stringResource(R.string.action_save)) } },
+        dismissButton = { TextButton(close, enabled = !saving) { Text(stringResource(R.string.action_cancel)) } })
 }
 
 @Composable
@@ -219,8 +220,8 @@ internal fun DeleteCategoryDialog(id: Uuid, actions: AgendaViewModel, cancel: ()
         return
     }
     AlertDialog(onDismissRequest = cancel, title = { Text("删除分类「${category.name}」？") },
-        text = { Text("关联的待办、事件和模板将变为未分类，已有内容会保留。") },
+        text = { Text("关联的待办、事件和待办模板将变为未分类，已有内容会保留。") },
         confirmButton = { TextButton({ actions.removeCategory(id); close() }) {
-            Text("删除", color = MaterialTheme.colorScheme.error)
-        } }, dismissButton = { TextButton(cancel) { Text("取消") } })
+            Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+        } }, dismissButton = { TextButton(cancel) { Text(stringResource(R.string.action_cancel)) } })
 }

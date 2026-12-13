@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.calendar
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.core.sync.CalendarEvent
 import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
 import androidx.compose.animation.animateColorAsState
@@ -259,7 +261,7 @@ private fun PeriodSheet(mode: CalendarMode, day: LocalDate, today: LocalDate, se
                 }
             }
             TextButton({ select(null) }, Modifier.align(Alignment.CenterHorizontally)) {
-                Text(if (weekly) "返回本周" else "返回本月")
+                Text(if (weekly) "回到本周" else "回到本月")
             }
         }
     }
@@ -272,7 +274,7 @@ private fun LazyListScope.agendaDay(
     if (events.isEmpty()) item(key = "empty") {
         AgendaListBlock(agendaItemMotion()) {
             SectionHeader(heading)
-            EmptyLine("没有事件")
+            EmptyLine(stringResource(R.string.empty_events))
         }
     } else {
         groupedAgendaRows(events, { it.rowKey() }, header = { SectionHeader(heading) }) { event ->

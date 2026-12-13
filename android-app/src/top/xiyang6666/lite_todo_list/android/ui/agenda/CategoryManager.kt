@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import kotlin.uuid.Uuid
 @Composable
 internal fun CategoryManager(actions: AgendaViewModel, close: () -> Unit) {
     BackHandler(onBack = close)
+    val dragLabel = stringResource(R.string.drag_category)
     val ids = LocalCategories.current.keys.toList()
     var order by remember(ids) { mutableStateOf(ids) }
     var dragging by remember(ids) { mutableStateOf<Uuid?>(null) }
@@ -68,12 +70,12 @@ internal fun CategoryManager(actions: AgendaViewModel, close: () -> Unit) {
         }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("管理分类") },
-            navigationIcon = { TextButton(close) { Text("返回") } },
-            actions = { TextButton({ editing = "" }) { ActionLabel(R.drawable.ic_add, "新建") } })
+        TopAppBar(title = { Text(stringResource(R.string.manage_categories)) },
+            navigationIcon = { TextButton(close) { Text(stringResource(R.string.action_back)) } },
+            actions = { TextButton({ editing = "" }) { ActionLabel(R.drawable.ic_add, stringResource(R.string.create_category)) } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(scroll)) {
-            if (ids.isEmpty()) EmptyLine("还没有分类，点击右上角新建")
+            if (ids.isEmpty()) EmptyLine("暂无分类，点击右上角新建分类")
             order.forEachIndexed { index, id ->
                 key(id) {
                     val active = dragging == id
@@ -84,7 +86,7 @@ internal fun CategoryManager(actions: AgendaViewModel, close: () -> Unit) {
                         shadowElevation = if (active) 4.dp else 0.dp,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(48.dp).semantics { contentDescription = "拖动排序" }
+                            Box(Modifier.size(48.dp).semantics { contentDescription = dragLabel }
                                 .pointerInput(ids, height) {
                                     var before = order
                                     detectDragGestures(
@@ -101,10 +103,10 @@ internal fun CategoryManager(actions: AgendaViewModel, close: () -> Unit) {
                             Box(Modifier.weight(1f).fillMaxHeight().clickable { editing = id.toString() },
                                 contentAlignment = Alignment.CenterStart) { CategoryLabel(id) }
                             MoreMenu { dismiss ->
-                                MenuAction("编辑", dismiss) { editing = id.toString() }
+                                MenuAction(stringResource(R.string.action_edit), dismiss) { editing = id.toString() }
                                 if (index > 0) MenuAction("上移", dismiss) { move(index, index - 1) }
                                 if (index < order.lastIndex) MenuAction("下移", dismiss) { move(index, index + 1) }
-                                MenuAction("删除", dismiss, destructive = true) { deleting = id.toString() }
+                                MenuAction(stringResource(R.string.action_delete), dismiss, destructive = true) { deleting = id.toString() }
                             }
                         }
                     }

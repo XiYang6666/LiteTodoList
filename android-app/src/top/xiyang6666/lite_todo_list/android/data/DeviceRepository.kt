@@ -57,7 +57,7 @@ internal class Connection private constructor(val endpoint: URI, val token: Stri
             val endpoint =
                 URI("$scheme://${uri.rawAuthority}" + if (path.endsWith("/sync/v1")) path else "$path/sync/v1")
             val cleanToken = token.trim()
-            require(cleanToken.isNotEmpty() && cleanToken.none(Char::isWhitespace)) { "请输入有效的 Bearer Token" }
+            require(cleanToken.isNotEmpty() && cleanToken.none(Char::isWhitespace)) { "请输入有效的访问令牌" }
             return Connection(endpoint, cleanToken)
         }
     }

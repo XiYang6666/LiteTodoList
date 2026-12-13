@@ -1,5 +1,8 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
+import top.xiyang6666.lite_todo_list.android.ui.components.weekdays
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import top.xiyang6666.lite_todo_list.android.ui.components.CONTENT_MS
@@ -73,7 +76,7 @@ internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrenc
                         TextButton(onClick = { edit(groupIndex) }) { Text("添加条件") }
                         if (groups.size > 1) TextButton(onClick = {
                             update(Recurrence(groups.filterIndexed { i, _ -> i != groupIndex }))
-                        }) { Text("删除条件组") }
+                        }) { Text("移除条件组") }
                     }
                 }
             }
@@ -84,7 +87,7 @@ internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrenc
 
 internal enum class SelectorKind(val label: String, val subtitle: String, val hint: String = subtitle) {
     ALWAYS("任意日期", "范围内每一天都符合这条条件"),
-    EVERY("固定间隔", "每隔 2 周", "从规则的开始日期计算"),
+    EVERY("固定间隔", "每隔 2 周", "从规则开始日期起算"),
     WEEKDAY("星期几", "每周一和周五"),
     MONTH_DAY("每月几号", "每月 1 日和 15 日"),
     YEAR_DAY("一年中的第几天", "每年第 100 天", "从 1 月 1 日算作第 1 天"),
@@ -144,6 +147,14 @@ internal data class SelectorFields(
 
     companion object {
         private val monthDay = Regex("""(\d{1,2})-(\d{1,2})""")
+
+        fun monthDayLabel(encoded: String): String {
+            val match = monthDay.matchEntire(encoded) ?: return encoded
+            val (month, day) = match.destructured
+            return monthDayLabel(month.toInt(), day.toInt())
+        }
+
+        fun monthDayLabel(month: Int, day: Int): String = "$month 月 $day 日"
 
         fun from(selector: DateSelector?): SelectorFields = when (selector) {
             null -> SelectorFields()
@@ -261,7 +272,7 @@ private fun RecurrenceConditionEditor(
                 }
             }) { Text("应用条件") }
         },
-        dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -308,7 +319,7 @@ private fun MonthDayFields(encoded: String, update: (String) -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
     for (date in selected.sorted()) {
         TextButton(onClick = { update((selected - date).sorted().joinToString(",")) }) {
-            Text("移除 $date")
+            Text("移除 ${SelectorFields.monthDayLabel(date)}")
         }
     }
     TextButton(onClick = { adding = true }) { Text("添加月日") }
@@ -317,8 +328,8 @@ private fun MonthDayFields(encoded: String, update: (String) -> Unit) {
         var day by rememberSaveable { mutableIntStateOf(1) }
         val lastDay = YearMonth.of(2000, month).lengthOfMonth()
         EditorForm(
-            title = "选择重复月日", primaryLabel = "添加月日", scroll = rememberScrollState(),
-            close = { adding = false }, backLabel = "取消",
+            title = "选择月日", primaryLabel = "添加月日", scroll = rememberScrollState(),
+            close = { adding = false }, backLabel = stringResource(R.string.action_cancel),
             submit = {
                 val value = "${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
                 update((selected + value).sorted().joinToString(","))
@@ -352,9 +363,7 @@ internal fun Set<DayOfWeek>.encodeWeekdays(): String = joinToString(",") { it.na
 internal fun String.decodeWeekdays(): Set<DayOfWeek> =
     split(',').filter(String::isNotBlank).map(DayOfWeek::valueOf).toSet()
 
-private val weekdayLabels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-private fun DayOfWeek.label(): String = weekdayLabels[ordinal]
+private fun DayOfWeek.label(): String = weekdays[ordinal]
 
 private fun Frequency.label(): String = when (this) {
     Frequency.DAY -> "天"
@@ -370,15 +379,15 @@ internal fun ConditionSummary(condition: RecurrenceCondition) {
     val fields = SelectorFields.from(selector)
     val subtitle = when (selector) {
         DateSelector.Always -> fields.kind.subtitle
-        is DateSelector.Every -> "每隔 ${selector.interval} ${selector.frequency.label()}，从规则起始日期算起"
+        is DateSelector.Every -> "每隔 ${selector.interval} ${selector.frequency.label()}，从规则开始日期起算"
         is DateSelector.DaysOfWeek -> selector.days.sorted().joinToString("、") { it.label() }
         is DateSelector.DaysOfMonth -> selector.days.sorted().joinToString("、") { "$it 日" }
         is DateSelector.DaysOfYear -> selector.days.sorted().joinToString("、") { "第 $it 天" }
         is DateSelector.MonthDaysOfYear -> selector.dates.sortedWith(compareBy({ it.first.ordinal }, { it.second }))
-            .joinToString("、") { (month, day) -> "${month.ordinal + 1} 月 $day 日" }
+            .joinToString("、") { (month, day) -> SelectorFields.monthDayLabel(month.ordinal + 1, day) }
 
         is DateSelector.WeekdayOccurrencesInMonth, is DateSelector.WeekdayOccurrencesInYear ->
-            "序号 ${fields.values}，搭配同组的星期条件"
+            "序号 ${fields.values}，搭配同组的「${SelectorKind.WEEKDAY.label}」条件"
 
         is DateSelector.MonthsOfYear -> selector.months.sorted().joinToString("、") { "${it.ordinal + 1} 月" }
     }

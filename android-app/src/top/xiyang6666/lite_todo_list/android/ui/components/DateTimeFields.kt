@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -61,10 +63,10 @@ private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Un
     val month = LocalDate.parse(monthText)
     EditorForm(
         title = "选择$label",
-        primaryLabel = "确定",
+        primaryLabel = stringResource(R.string.action_confirm),
         scroll = rememberScrollState(),
         close = close,
-        backLabel = "取消",
+        backLabel = stringResource(R.string.action_cancel),
         contentPadding = 8.dp,
         submit = {
             val date = if (keyboard) parseDateInput(input) else selected
@@ -116,7 +118,7 @@ private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Un
             } else input = selectedText
             invalid = false
             keyboard = !keyboard
-        }) { Text(if (keyboard) "使用日历" else "使用键盘输入") }
+        }) { Text(if (keyboard) "使用日历" else stringResource(R.string.use_keyboard)) }
     }
     if (jump) CalendarJumpForm(month, chooseMonth = true, close = { jump = false }) { year, monthNumber ->
         monthText = LocalDate(year, monthNumber, 1).toString()
@@ -185,10 +187,10 @@ internal fun TimeSelectionForm(
     var invalid by rememberSaveable { mutableStateOf(false) }
     EditorForm(
         title = "选择$label",
-        primaryLabel = "确定",
+        primaryLabel = stringResource(R.string.action_confirm),
         scroll = rememberScrollState(),
         close = close,
-        backLabel = "取消",
+        backLabel = stringResource(R.string.action_cancel),
         enabled = endOfDay || keyboard || (!hours.moving && !minutes.moving),
         submit = submit@{
             val value = when {
@@ -215,9 +217,9 @@ internal fun TimeSelectionForm(
             InputMode(keyboard, hours) { typing ->
                 if (typing) {
                     OutlinedTextField(input, { input = it; invalid = false }, Modifier.fillMaxWidth(),
-                        label = { Text("输入时刻") }, placeholder = { Text("HH:mm 或 HH:mm:ss") },
+                        label = { Text("输入时间") }, placeholder = { Text("HH:mm 或 HH:mm:ss") },
                         singleLine = true, isError = invalid)
-                    EditorError("请输入有效的时刻，例如 09:30".takeIf { invalid })
+                    EditorError("请输入有效的时间，例如 09:30".takeIf { invalid })
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         NumberWheel("小时", hours, Modifier.weight(1f), label = ::clockDigits)
@@ -237,7 +239,7 @@ internal fun TimeSelectionForm(
                 }
                 invalid = false
                 keyboard = !keyboard
-            }) { Text(if (keyboard) "使用滚轮" else "使用键盘输入") }
+            }) { Text(if (keyboard) stringResource(R.string.use_wheel) else stringResource(R.string.use_keyboard)) }
         }
     }
 }

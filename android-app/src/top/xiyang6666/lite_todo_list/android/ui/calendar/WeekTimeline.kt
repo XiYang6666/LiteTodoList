@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.calendar
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -93,12 +95,12 @@ internal fun WeekTimeline(
     Column(modifier) {
         Column(Modifier.fillMaxWidth().then(weekSwipe)) {
             TextButton(onClick = openSettings, modifier = Modifier.padding(horizontal = 4.dp)) {
-                val mode = if (showFullDay) "临时全天" else if (settings.automaticTimeRange) "自动时段" else "手动时段"
+                val mode = if (showFullDay) "临时显示全天" else if (settings.automaticTimeRange) "自动时间范围" else "手动时间范围"
                 Text("$mode ${dayTimeLabel(axis.start)}–${dayTimeLabel(axis.end)}")
             }
             val note = when {
-                week.hasHiddenTime && !showFullDay -> "当前时间范围外有事件"
-                week.days.all { it.timed.isEmpty() } -> "本周没有分时事件"
+                week.hasHiddenTime && !showFullDay -> "当前时间范围外还有事件"
+                week.days.all { it.timed.isEmpty() } -> "本周没有分时段事件"
                 else -> null
             }
             note?.let {
@@ -238,7 +240,7 @@ internal fun WeekTimeline(
                 for (arrow in listOf("←", "→")) {
                     AxisIndicator(indicators.date == arrow, Modifier.align(
                         if (arrow == "←") Alignment.TopStart else Alignment.TopEnd),
-                        if (arrow == "←") "← 今天" else "今天 →", "定位到今天所在列") {
+                        if (arrow == "←") "← 今天" else "今天 →", "定位到今天") {
                         scope.launch { horizontal.animateScrollTo(todayX) }
                     }
                 }
@@ -281,7 +283,7 @@ internal fun WeekTimeline(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { allDayDate = null }) { Text("关闭") } },
+        confirmButton = { TextButton(onClick = { allDayDate = null }) { Text(stringResource(R.string.action_close)) } },
     )
 }
 
@@ -370,8 +372,8 @@ private fun WeekDayColumn(
                 after -> "↓ ${event.title}"
                 else -> event.title
             }
-            val start = shortTime(block.segment.time.start)
-            val end = shortTime(block.segment.time.end)
+            val start = dayTimeLabel(block.segment.time.start)
+            val end = dayTimeLabel(block.segment.time.end)
             val time = "$start–$end"
             val blockHeight = bottom - top
             val compact = laneWidth < 92.dp

@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -24,7 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
 @Composable
-internal fun MoreMenu(label: String = "更多操作", content: @Composable (() -> Unit) -> Unit) {
+internal fun MoreMenu(label: String = stringResource(R.string.more_actions), content: @Composable (() -> Unit) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, modifier = Modifier.semantics { contentDescription = label }) {

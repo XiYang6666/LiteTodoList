@@ -1,6 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -10,8 +11,11 @@ internal val weekdays = listOf("周一", "周二", "周三", "周四", "周五",
 
 internal fun LocalDate.shortLabel(): String = "${year}年${month.ordinal + 1}月${day}日"
 
-internal fun LocalTime.shortLabel(): String =
-    "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
+internal fun LocalDateRange.shortLabel(): String =
+    if (start == endInclusive) start.shortLabel() else "${start.shortLabel()} 至 ${endInclusive.shortLabel()}"
+
+internal fun LocalTime.shortLabel(minutePrecision: Boolean = false): String =
+    if (minutePrecision) LocalTime(hour, minute).toString() else toString()
 
 internal fun CalendarEvent.timeLabel(zone: TimeZone, withDate: Boolean): String {
     val from = start?.toLocalDateTime(zone)
@@ -20,5 +24,5 @@ internal fun CalendarEvent.timeLabel(zone: TimeZone, withDate: Boolean): String 
     val crossesDay = from.date != until.date
     val prefix = if (withDate || crossesDay) "${from.date.shortLabel()} · " else ""
     val endDate = if (crossesDay) "${until.date.shortLabel()} " else ""
-    return "$prefix${from.time}–$endDate${until.time}"
+    return "$prefix${from.time.shortLabel()}–$endDate${until.time.shortLabel()}"
 }

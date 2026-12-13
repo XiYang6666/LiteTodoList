@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +32,7 @@ internal fun SyncSettingsDialog(connection: Connection?, onDismiss: () -> Unit, 
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("同步设置") },
+        title = { Text(stringResource(R.string.sync_settings)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -40,7 +42,7 @@ internal fun SyncSettingsDialog(connection: Connection?, onDismiss: () -> Unit, 
                 OutlinedSecureTextField(
                     state = token,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Bearer Token") },
+                    label = { Text("访问令牌（Bearer Token）") },
                     textObfuscationMode = TextObfuscationMode.Hidden,
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -55,6 +57,6 @@ internal fun SyncSettingsDialog(connection: Connection?, onDismiss: () -> Unit, 
                 }
             }) { Text("保存并同步") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

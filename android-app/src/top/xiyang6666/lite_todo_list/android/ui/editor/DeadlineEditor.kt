@@ -1,5 +1,8 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
+import top.xiyang6666.lite_todo_list.android.ui.components.weekdays
 import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,15 +65,16 @@ internal data class DeadlineDraft(
     val time: String = "18:00",
 ) {
     fun summary(): String {
+        fun period(zero: String, unit: String) = if (offset.toIntOrNull() == 0) "发布$zero" else "发布 $offset ${unit}后"
+        val nthWeekday = "第 $ordinal 个${weekdays[weekday.ordinal]}"
         val schedule = when (kind) {
             DeadlineKind.ELAPSED -> return "发布后 ${durationLabel(hours, minutes)}"
-            DeadlineKind.AFTER_DAYS -> "发布后第 $offset 天"
-            DeadlineKind.IN_WEEK -> "发布后第 $offset 周 · ${weekdayNames[weekday.ordinal]}"
-            DeadlineKind.DAY_IN_MONTH -> "发布后第 $offset 月 · $day 日"
-            DeadlineKind.WEEKDAY_IN_MONTH -> "发布后第 $offset 月 · 第 $ordinal 个${weekdayNames[weekday.ordinal]}"
-            DeadlineKind.DAY_IN_YEAR_MONTH -> "发布后第 $offset 年 · ${month.ordinal + 1} 月 $day 日"
-            DeadlineKind.WEEKDAY_IN_YEAR_MONTH ->
-                "发布后第 $offset 年 · ${month.ordinal + 1} 月第 $ordinal 个${weekdayNames[weekday.ordinal]}"
+            DeadlineKind.AFTER_DAYS -> period("当天", "天")
+            DeadlineKind.IN_WEEK -> "${period("当周", "周")} · ${weekdays[weekday.ordinal]}"
+            DeadlineKind.DAY_IN_MONTH -> "${period("当月", "个月")} · $day 日"
+            DeadlineKind.WEEKDAY_IN_MONTH -> "${period("当月", "个月")} · $nthWeekday"
+            DeadlineKind.DAY_IN_YEAR_MONTH -> "${period("当年", "年")} · ${month.ordinal + 1} 月 $day 日"
+            DeadlineKind.WEEKDAY_IN_YEAR_MONTH -> "${period("当年", "年")} · ${month.ordinal + 1} 月$nthWeekday"
         }
         return "$schedule · ${if (endOfDay) "当天结束" else time}"
     }
@@ -104,7 +108,7 @@ internal data class DeadlineDraft(
     private fun parseCutoff(): LocalTime = try {
         LocalTime.parse(time.trim())
     } catch (_: IllegalArgumentException) {
-        throw IllegalArgumentException("请输入有效的截止时刻，例如 18:00")
+        throw IllegalArgumentException("请输入有效的截止时间，例如 18:00")
     }
 
     companion object {
@@ -151,7 +155,7 @@ internal val deadlineDraftSaver = listSaver<DeadlineDraft, Any>(
 
 @Composable
 internal fun DeadlineFields(draft: DeadlineDraft, update: (DeadlineDraft) -> Unit) {
-    ChoiceDropdown("截止规则", DeadlineKind.entries, draft.kind, { it.label }, { it.example }) {
+    ChoiceDropdown(stringResource(R.string.deadline_rule), DeadlineKind.entries, draft.kind, { it.label }, { it.example }) {
         update(draft.copy(kind = it))
     }
     if (draft.kind == DeadlineKind.ELAPSED) {
@@ -179,22 +183,20 @@ internal fun DeadlineFields(draft: DeadlineDraft, update: (DeadlineDraft) -> Uni
         }
     }
     if (draft.kind in weekdayKinds) {
-        ChoiceDropdown("星期", DayOfWeek.entries, draft.weekday, { weekdayNames[it.ordinal] }) {
+        ChoiceDropdown(SelectorKind.WEEKDAY.label, DayOfWeek.entries, draft.weekday, { weekdays[it.ordinal] }) {
             update(draft.copy(weekday = it))
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(draft.endOfDay, { update(draft.copy(endOfDay = true)) }, label = { Text("当天结束") })
-        FilterChip(!draft.endOfDay, { update(draft.copy(endOfDay = false)) }, label = { Text("指定时刻") })
+        FilterChip(!draft.endOfDay, { update(draft.copy(endOfDay = false)) }, label = { Text("指定时间") })
     }
     FieldVisibility(!draft.endOfDay) {
-        TimeField("截止时刻", draft.time) { update(draft.copy(time = it)) }
+        TimeField("截止时间", draft.time) { update(draft.copy(time = it)) }
     }
 }
 
 private val weekdayKinds = setOf(DeadlineKind.IN_WEEK, DeadlineKind.WEEKDAY_IN_MONTH, DeadlineKind.WEEKDAY_IN_YEAR_MONTH)
-private val weekdayNames = listOf("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
-
 @Composable
 internal fun DeadlinePreviewDialog(
     template: TodoTemplate,
@@ -209,8 +211,8 @@ internal fun DeadlinePreviewDialog(
     val previews = result?.getOrNull()
     val zone = remember(template.zoneId) { TimeZone.of(template.zoneId) }
     EditorForm(
-        title = "发布与截止预览",
-        primaryLabel = "保存模板",
+        title = "发布与截止时间预览",
+        primaryLabel = "保存待办模板",
         scroll = rememberScrollState(),
         close = close,
         submit = save,
@@ -252,7 +254,7 @@ private fun PreviewRow(preview: TodoDeadlinePreview, zone: TimeZone) {
 
 private fun Instant.labelIn(zone: TimeZone): String {
     val local = toLocalDateTime(zone)
-    return "${local.date.shortLabel()} ${local.time}"
+    return "${local.date.shortLabel()} ${local.time.shortLabel()}"
 }
 
 private fun DeadlineResolution.Failure.message(): String = when (this) {

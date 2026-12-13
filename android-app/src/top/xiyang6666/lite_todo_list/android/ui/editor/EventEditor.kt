@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.R
 import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
 import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
@@ -55,7 +56,7 @@ import kotlin.time.Duration.Companion.nanoseconds
 
 internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) -> Unit) {
     val entries = agenda.eventDefinitions.sortedBy { it.item.title }
-    if (entries.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine("还没有事件") } }
+    if (entries.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine(stringResource(R.string.empty_events)) } }
     groupedAgendaRows(entries, key = { it.meta.id.toString() }) { (event, meta) ->
         val id = meta.id.toString()
         ListItem(
@@ -64,7 +65,7 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) ->
             supportingContent = {
                 val rule = event.rules.singleOrNull()
                 Text(when {
-                    rule == null -> "共 ${event.rules.size} 条规则"
+                    rule == null -> "共 ${event.rules.size} 条事件规则"
                     agenda.resolver.resolve(rule) == null -> "共享时间不可用"
                     rule.daySchedule is EventDaySchedule.TimeSlots -> rule.timeSummary(agenda.resolver)
                     else -> rule.dateSummary(agenda.resolver) + " · 全天"
@@ -78,8 +79,8 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) ->
 @Composable
 internal fun EventMenu(id: String, open: (String, String?) -> Unit) {
     MoreMenu { close ->
-        MenuAction("编辑", close, icon = R.drawable.ic_edit) { open("event", id) }
-        MenuAction("删除", close, destructive = true, icon = R.drawable.ic_delete_outline) { open("deleteEvent", id) }
+        MenuAction(stringResource(R.string.action_edit), close, icon = R.drawable.ic_edit) { open("event", id) }
+        MenuAction(stringResource(R.string.action_delete), close, destructive = true, icon = R.drawable.ic_delete_outline) { open("deleteEvent", id) }
     }
 }
 
@@ -131,7 +132,7 @@ internal fun EventEditor(
     val dirty = category.dirty || title != event?.title.orEmpty() || description != event?.description.orEmpty() ||
         zone != (event?.zoneId ?: agenda.zone.id) || rules != event?.rules.orEmpty()
     EditorForm(
-        title = if (event == null) "新建事件" else "编辑事件",
+        title = if (event == null) stringResource(R.string.create_event) else "编辑事件",
         primaryLabel = "保存事件",
         scroll = scroll,
         close = { if (dirty) discard = true else close() },
@@ -147,22 +148,22 @@ internal fun EventEditor(
             if (errorField == null) save(Event(title.trim(), description.trim(), rules, zoneId, category.id))
         },
     ) {
-        EditorBlock("基本信息") {
+        EditorBlock(stringResource(R.string.basic_info)) {
             OutlinedTextField(title, { title = it; if (errorField == "title") errorField = null },
-                Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true, isError = errorField == "title")
-            EditorError("请输入标题".takeIf { errorField == "title" })
-            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("备注") })
+                Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) }, singleLine = true, isError = errorField == "title")
+            EditorError(stringResource(R.string.title_required).takeIf { errorField == "title" })
+            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.description)) })
             category.Field()
         }
-        EditorBlock("事件规则") {
+        EditorBlock(stringResource(R.string.event_rule)) {
             FieldVisibility(timed) {
                 OutlinedTextField(zone, { zone = it; if (errorField == "zone") errorField = null },
-                    Modifier.fillMaxWidth(), label = { Text("时区") }, singleLine = true, isError = errorField == "zone")
-                EditorError("请输入有效的时区，例如 Asia/Shanghai".takeIf { errorField == "zone" })
+                    Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.time_zone)) }, singleLine = true, isError = errorField == "zone")
+                EditorError(stringResource(R.string.invalid_zone).takeIf { errorField == "zone" })
             }
             rules.forEachIndexed { ruleIndex, rule ->
                 val resolved = agenda.resolver.resolve(rule)
-                RuleCard(edit = { editing = ruleIndex }, duplicate = resolved?.let { { duplicate(it.literal()) } }, remove = {
+                RuleCard(stringResource(R.string.event_rule), edit = { editing = ruleIndex }, duplicate = resolved?.let { { duplicate(it.literal()) } }, remove = {
                     rulesJson = Json.encodeToString(rules.filterIndexed { i, _ -> i != ruleIndex })
                     errorField = null
                 }) { EventRuleSummary(rule, agenda.resolver) }
@@ -194,7 +195,7 @@ internal fun EventRuleSummary(rule: EventRule, resolver: EventResolver, showCond
         (rule.daySchedule as? EventDaySchedule.TimeSlots)?.slots.orEmpty()
     val names = links.filterIsInstance<FieldValue.Reference>().mapNotNull { resolver.library[it.id]?.name }
     if (names.isNotEmpty()) Text("关联 · " + names.joinToString("、"), color = MaterialTheme.colorScheme.primary)
-    if (resolver.resolve(rule) == null) EditorError("共享时间不可用，本条规则暂不显示在日历中")
+    if (resolver.resolve(rule) == null) EditorError("共享时间不可用，这条事件规则暂不显示在日历中")
 }
 
 @Composable
@@ -202,13 +203,13 @@ internal fun IntervalHint(recurrence: Recurrence?, start: LocalDate?) {
     if (start != null && recurrence?.conditionGroups?.any { group ->
             group.conditions.any { it.selector is DateSelector.Every }
         } == true) {
-        Text("间隔重复从本条规则的开始日期 $start 起算。", style = MaterialTheme.typography.bodySmall)
+        Text("间隔重复从规则开始日期 ${start.shortLabel()} 起算。", style = MaterialTheme.typography.bodySmall)
     }
 }
 
 internal fun EventRule.dateSummary(resolver: EventResolver): String {
     val dates = resolver.dates(dateRange) ?: return "日期范围不可用"
-    return if (dates.start == dates.endInclusive) dates.start.shortLabel() else "${dates.start} 至 ${dates.endInclusive}"
+    return dates.shortLabel()
 }
 
 internal fun EventRule.timeSummary(resolver: EventResolver): String = when (val schedule = daySchedule) {

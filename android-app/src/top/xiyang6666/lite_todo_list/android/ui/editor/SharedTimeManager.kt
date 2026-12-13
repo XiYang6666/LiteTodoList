@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -42,20 +43,22 @@ internal fun SharedTimeManager(agenda: Agenda, actions: AgendaViewModel, close: 
     val records = agenda.resolver.library.entries.filter {
         it.value.kind == kind && it.value.name.contains(query.trim(), true)
     }.sortedBy { it.value.name }
-    EditorForm("共享时间", "新建", rememberScrollState(), close, primaryIcon = R.drawable.ic_add, submit = { edit(null, null) }) {
+    EditorForm(stringResource(R.string.shared_time_library), "新建${kind.label}", rememberScrollState(), close, primaryIcon = R.drawable.ic_add, submit = { edit(null, null) }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TimeKind.entries.forEach { type ->
                 FilterChip(kind == type, { kind = type; archived = false }, label = { Text(type.label) })
             }
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("搜索共享时间") })
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.search_shared_time)) })
         val count = records.count { it.value.archived }
         for (group in listOf(false, true)) {
             if (group) {
                 if (count == 0) break
                 TextButton({ archived = !archived }) { Text("${if (archived) "收起" else "展开"}已归档（$count）") }
                 if (!archived) break
-            } else if (records.size == count) Text("暂无可用的${kind.label}")
+            } else if (records.size == count) {
+                Text(if (query.isBlank() || count > 0) "暂无可用的${kind.label}" else "没有匹配的${kind.label}")
+            }
             for ((id, time) in records.filter { it.value.archived == group }) {
                 val links = agenda.eventDefinitions.count { it.item.references(id) }
                 OutlinedCard(Modifier.fillMaxWidth()) {
@@ -68,9 +71,9 @@ internal fun SharedTimeManager(agenda: Agenda, actions: AgendaViewModel, close: 
                             }
                         }
                         MoreMenu { hide ->
-                            MenuAction("编辑", hide, icon = R.drawable.ic_edit) { edit(id, time) }
+                            MenuAction(stringResource(R.string.action_edit), hide, icon = R.drawable.ic_edit) { edit(id, time) }
                             MenuAction("复制", hide, icon = R.drawable.ic_content_copy) { edit(null, time) }
-                            MenuAction(if (group) "恢复" else "归档", hide) { actions.archiveTime(id, !group) }
+                            MenuAction(if (group) "取消归档" else "归档", hide) { actions.archiveTime(id, !group) }
                         }
                     }
                 }
@@ -96,7 +99,11 @@ private fun LinkedEvents(agenda: Agenda, id: Uuid, close: () -> Unit) {
                     event.rules.forEach { EventRuleSummary(it, agenda.resolver, true) }
                 }
             }
-        }, confirmButton = { TextButton({ if (event == null) close() else selected = null }) { Text("返回") } })
+        }, confirmButton = {
+            TextButton({ if (event == null) close() else selected = null }) {
+                Text(stringResource(if (event == null) R.string.action_close else R.string.action_back))
+            }
+        })
 }
 
 @Composable
@@ -156,13 +163,17 @@ internal fun SharedTimeEditor(
             }
         }
     }
-    val title = "${if (id == null) "新建" else "编辑"}共享${kind.label}"
+    val title = when {
+        onCreated != null -> "新建共享${kind.label}"
+        id == null -> "新建${kind.label}"
+        else -> "编辑${kind.label}"
+    }
     @Composable fun fields() {
         OutlinedTextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
         if (onCreated != null) {
             TimeSummary(checkNotNull(initial))
             CheckRow("保存后关联当前${kind.label}", link) { link = it }
-            Text("共享配置将独立保存，取消事件编辑也会保留。")
+            Text("共享时间将独立保存，取消事件编辑也会保留。")
         } else when (kind) {
             TimeKind.DATES -> DateRangeFields(from, { from = it }, through, { through = it })
             TimeKind.REPEAT -> RecurrenceEditor(repeat)
@@ -173,10 +184,10 @@ internal fun SharedTimeEditor(
     if (onCreated != null) {
         AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text(title) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { fields() } },
-            confirmButton = { TextButton({ save(false) }, enabled = !saving) { Text("保存") } },
-            dismissButton = { TextButton(close, enabled = !saving) { Text("取消") } })
+            confirmButton = { TextButton({ save(false) }, enabled = !saving) { Text(stringResource(R.string.action_save)) } },
+            dismissButton = { TextButton(close, enabled = !saving) { Text(stringResource(R.string.action_cancel)) } })
     } else {
-        EditorForm(title, "保存", rememberScrollState(), close, submit = { save(false) }, saveState = EditorSave(saving)) {
+        EditorForm(title, stringResource(R.string.action_save), rememberScrollState(), close, submit = { save(false) }, saveState = EditorSave(saving)) {
             EditorBlock(kind.label) { fields() }
         }
     }
@@ -193,7 +204,7 @@ internal fun SharedTimeEditor(
                 }
             },
             confirmButton = { TextButton({ confirming = false; save(true) }) { Text("确认修改") } },
-            dismissButton = { TextButton({ confirming = false }) { Text("取消") } })
+            dismissButton = { TextButton({ confirming = false }) { Text(stringResource(R.string.action_cancel)) } })
         if (viewing) LinkedEvents(agenda, id) { viewing = false }
     }
 }

@@ -201,7 +201,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
 
     fun deleteEvent(id: Uuid) = change("删除事件失败") { delete(id) }
 
-    fun restoreTodo(id: Uuid) = change("还原待办失败") { this.restoreTodo(id) }
+    fun restoreTodo(id: Uuid) = change("恢复待办失败") { this.restoreTodo(id) }
 
     fun saveTemplate(id: Uuid?, template: TodoTemplate) = saveEditor("保存待办模板失败") {
         require(id == null || todoTemplateHistories.any { it.meta.id == id })
@@ -210,7 +210,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
 
     fun stopTemplate(id: Uuid) = change("停用待办模板失败") { stopTodoTemplate(id) }
 
-    fun resumeTemplate(id: Uuid) = change("重新启用待办模板失败") {
+    fun resumeTemplate(id: Uuid) = change("启用待办模板失败") {
         val history = todoTemplateHistories.first { it.meta.id == id }.item
         saveTodoTemplate(history.lastTemplate, id)
     }
@@ -219,7 +219,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         this.setTodoStatus(todo, status)
     }
 
-    fun resolve(conflict: SyncConflict, keepLocal: Boolean) = change("处理冲突失败", sync = keepLocal) {
+    fun resolve(conflict: SyncConflict, keepLocal: Boolean) = change("处理同步冲突失败", sync = keepLocal) {
         val instance = conflict.occurrenceId
         if (keepLocal) {
             if (instance == null) this.keepLocal(conflict.recordId) else this.keepLocal(instance)
@@ -259,7 +259,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
             getApplication<Application>().checkSelfPermission(LOCAL_NETWORK_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
             Log.w(SYNC_LOG, "Local network permission required")
             mutableState.update { it.copy(
-                syncError = "连接本机服务需要允许「本地网络」权限",
+                syncError = "连接局域网服务器需要允许「本地网络」权限",
                 requestLocalNetworkPermission = promptForPermission,
             ) }
             return
@@ -278,7 +278,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
                 Log.w(SYNC_LOG, "Sync failed: ${error.javaClass.simpleName}")
                 val message = when (error) {
                     is HttpStatusException -> if (error.status == 401 || error.status == 403) {
-                        "认证失败，请检查 Bearer Token"
+                        "认证失败，请检查访问令牌"
                     } else "服务器返回 HTTP ${error.status}"
                     is UnknownHostException -> "找不到服务器，请检查地址"
                     is SocketTimeoutException -> "连接服务器超时，将保留本地更改"

@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.calendar
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -34,8 +36,8 @@ internal fun CalendarSettingsForm(settings: CalendarSettings, close: () -> Unit,
     val start = parseDayTime(from)
     val end = parseDayTime(through)
     EditorForm(
-        title = "日历设置", primaryLabel = "保存设置", scroll = rememberScrollState(),
-        close = close, backLabel = "取消", enabled = automatic || start < end,
+        title = stringResource(R.string.calendar_settings), primaryLabel = "保存设置", scroll = rememberScrollState(),
+        close = close, backLabel = stringResource(R.string.action_cancel), enabled = automatic || start < end,
         submit = {
             val range = if (start < end) DayTimeRange(start, end) else settings.manualTimeRange
             save(CalendarSettings(firstDay, automatic, range))
@@ -43,14 +45,14 @@ internal fun CalendarSettingsForm(settings: CalendarSettings, close: () -> Unit,
     ) {
         EditorSection("每周起始日")
         ChoiceDropdown("起始日", DayOfWeek.entries, firstDay, { weekdays[it.ordinal] }) { firstDay = it }
-        EditorSection("周历时间范围", divider = true)
+        EditorSection("周视图时间范围", divider = true)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(automatic, { automatic = true }, label = { Text("自动") })
             FilterChip(!automatic, { automatic = false }, label = { Text("手动") })
         }
         if (!automatic) {
-            TimeField("纵轴开始时间", from) { from = it }
-            TimeField("纵轴结束时间", through, allowEndOfDay = true) { through = it }
+            TimeField(stringResource(R.string.start_time), from) { from = it }
+            TimeField(stringResource(R.string.end_time), through, allowEndOfDay = true) { through = it }
             EditorError("结束时间必须晚于开始时间".takeIf { start >= end })
         }
     }

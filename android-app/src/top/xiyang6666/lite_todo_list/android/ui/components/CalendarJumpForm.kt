@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,16 +60,16 @@ internal fun CalendarJumpForm(initial: LocalDate, chooseMonth: Boolean, close: (
                     typedYear?.let(wheel::jumpTo)
                     keyboard = false
                 }
-            }) { Text(if (!keyboard) "直接跳转" else "使用滚轮") }
+            }) { Text(stringResource(if (keyboard) R.string.use_wheel else R.string.use_keyboard)) }
             if (chooseMonth) {
                 EditorSection("月份", divider = true)
                 MonthTiles(month, null) { month = it }
             }
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
-                TextButton(onClick = close) { Text("取消") }
+                TextButton(onClick = close) { Text(stringResource(R.string.action_cancel)) }
                 Button(enabled = if (keyboard) typedYear != null else !wheel.moving, onClick = {
                     if (keyboard) typedYear?.let { select(it, month) } else select(wheel.value, month)
-                }) { Text("确定") }
+                }) { Text(stringResource(R.string.action_confirm)) }
             }
         }
     }

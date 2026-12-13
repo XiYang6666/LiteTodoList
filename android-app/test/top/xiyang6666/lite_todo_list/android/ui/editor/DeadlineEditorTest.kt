@@ -14,9 +14,9 @@ import kotlin.time.Duration.Companion.minutes
 class DeadlineEditorTest {
     @Test
     fun elapsedSummaryOmitsZeroUnitsAndKeepsLongHours() {
-        assertEquals("发布后 8小时", DeadlineDraft().summary())
-        assertEquals("发布后 45分钟", DeadlineDraft(hours = "0", minutes = "45").summary())
-        assertEquals("发布后 36小时5分钟", DeadlineDraft(hours = "36", minutes = "05").summary())
+        assertEquals("发布后 8 小时", DeadlineDraft().summary())
+        assertEquals("发布后 45 分钟", DeadlineDraft(hours = "0", minutes = "45").summary())
+        assertEquals("发布后 36 小时 5 分钟", DeadlineDraft(hours = "36", minutes = "05").summary())
         val longHours = Int.MAX_VALUE.toLong() + 1
         val rule = DeadlineRule.Elapsed(longHours.hours + 5.minutes)
         assertEquals(rule, DeadlineDraft.from(rule).toRule())

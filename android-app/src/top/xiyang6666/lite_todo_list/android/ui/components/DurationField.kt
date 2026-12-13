@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CornerSize
@@ -29,8 +31,11 @@ internal class DurationInput(hoursText: String, minutesText: String) {
 internal fun durationLabel(hours: String, minutes: String): String = buildString {
     val input = DurationInput(hours, minutes)
     if (input.error != null) return "请设置时长"
-    if (input.hours != 0L) append("${input.hours}小时")
-    if (input.minutes != 0) append("${input.minutes}分钟")
+    if (input.hours != 0L) append("${input.hours} 小时")
+    if (input.minutes != 0) {
+        if (isNotEmpty()) append(' ')
+        append("${input.minutes} 分钟")
+    }
 }
 
 @Composable
@@ -88,7 +93,7 @@ private fun DurationDialog(
                 }
                 EditorError(input.error.takeUnless { moving })
                 if (keyboard && typed.error == null && typed.wheelHours == null) {
-                    Text("此时长仅支持手动输入", style = MaterialTheme.typography.bodySmall)
+                    Text("此时长仅支持键盘输入", style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(
                     enabled = !moving && (!keyboard || (typed.wheelHours != null && typed.minutes != null)),
@@ -102,15 +107,15 @@ private fun DurationDialog(
                         }
                         keyboard = !keyboard
                     },
-                ) { Text(if (keyboard) "使用滚轮" else "手动输入") }
+                ) { Text(if (keyboard) stringResource(R.string.use_wheel) else stringResource(R.string.use_keyboard)) }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = !moving && input.error == null,
                 onClick = { choose(input.hours.toString(), input.minutes.toString()) },
-            ) { Text("确定") }
+            ) { Text(stringResource(R.string.action_confirm)) }
         },
-        dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

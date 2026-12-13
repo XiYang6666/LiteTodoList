@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -40,7 +42,7 @@ internal fun HomeRangeDialog(
     val dates = if (option == RangeOption.CUSTOM) dateRange(from, through) else null
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (allowAll) "后续待办范围" else "其他日期的事件范围") },
+        title = { Text(if (allowAll) stringResource(R.string.todo_range) else stringResource(R.string.event_range)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (allowAll) "今天和逾期的待办始终显示。" else "今天的事件始终显示。",
                 style = MaterialTheme.typography.bodySmall)
@@ -56,6 +58,6 @@ internal fun HomeRangeDialog(
             TextButton(enabled = option != RangeOption.CUSTOM || dates != null,
                 onClick = { save(HomeRange(option, dates)) }) { Text("应用") }
         },
-        dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

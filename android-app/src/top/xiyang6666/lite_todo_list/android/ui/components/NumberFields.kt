@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.Dp
@@ -243,7 +245,7 @@ internal fun BoundedNumberDialog(
                 if (allowDirectEntry) TextButton(onClick = {
                     if (keyboard) typed?.let(wheel::jumpTo) else input = wheel.value.toString()
                     keyboard = !keyboard
-                }) { Text(if (!keyboard) "直接输入" else "使用滚轮") }
+                }) { Text(if (!keyboard) stringResource(R.string.use_keyboard) else stringResource(R.string.use_wheel)) }
             }
         },
         confirmButton = {
@@ -252,9 +254,9 @@ internal fun BoundedNumberDialog(
                 onClick = {
                     if (!keyboard) choose(wheel.value) else typed?.let(choose)
                 },
-            ) { Text("确定") }
+            ) { Text(stringResource(R.string.action_confirm)) }
         },
-        dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 

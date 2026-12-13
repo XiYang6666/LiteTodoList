@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,8 +25,8 @@ import kotlin.uuid.Uuid
 @Composable
 internal fun TimeSlotEditor(start: String, end: String, change: (String, String) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TimeField("开始时间", start, Modifier.weight(1f)) { change(it, end) }
-        TimeField("结束时间", end, Modifier.weight(1f), allowEndOfDay = true) { change(start, it) }
+        TimeField(stringResource(R.string.start_time), start, Modifier.weight(1f)) { change(it, end) }
+        TimeField(stringResource(R.string.end_time), end, Modifier.weight(1f), allowEndOfDay = true) { change(start, it) }
     }
 }
 
@@ -106,7 +107,7 @@ internal fun EventRuleEditor(
     }
     fun currentDates() = requireNotNull(dateRange(from, through)) { "日期范围无效" }
     fun currentRepeat() = requireNotNull(repeat.value) { "请至少选择一周中的一天" }
-    EditorForm("事件规则", "应用规则", rememberScrollState(), close, backLabel = "取消",
+    EditorForm(stringResource(R.string.event_rule), stringResource(R.string.action_apply_rule), rememberScrollState(), close, backLabel = stringResource(R.string.action_cancel),
         saveState = EditorSave(error = error), submit = {
             try {
                 val dates = rangeId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentDates())
@@ -117,15 +118,15 @@ internal fun EventRuleEditor(
                 error = ex.message
             }
     }) {
-        EditorBlock(if (rangeId == null) null else "日期范围") {
+        EditorBlock(if (rangeId == null) null else TimeKind.DATES.label) {
             FieldControls(rangeId, range, { choose(PickerTarget.DateRange) },
-                { create(PickerTarget.DateRange) { SharedDateRange("日期范围", currentDates()) } },
-                { apply(PickerTarget.DateRange, listOf(TimeChoice(null, range ?: SharedDateRange("日期范围", agenda.today..agenda.today)))) },
-                label = "日期范围") {
+                { create(PickerTarget.DateRange) { SharedDateRange(TimeKind.DATES.label, currentDates()) } },
+                { apply(PickerTarget.DateRange, listOf(TimeChoice(null, range ?: SharedDateRange(TimeKind.DATES.label, agenda.today..agenda.today)))) },
+                label = TimeKind.DATES.label) {
                 DateRangeFields(from, { from = it; error = null }, through, { through = it; error = null })
             }
         }
-        EditorBlock("时段") {
+        EditorBlock(TimeKind.SLOT.label) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(allDay, { allDay = true; error = null }, label = { Text("全天") })
                 FilterChip(!allDay, { allDay = false }, label = { Text("分时段") })
@@ -136,7 +137,7 @@ internal fun EventRuleEditor(
                     val linked = lookup(id) as? SharedTimeSlot
                     val destination = PickerTarget.ReplaceSlot(i)
                     FieldControls(id, linked, { choose(destination) },
-                        { create(destination) { SharedTimeSlot("时段", (draft as SlotDraft.Literal).value()) } },
+                        { create(destination) { SharedTimeSlot(TimeKind.SLOT.label, (draft as SlotDraft.Literal).value()) } },
                         {
                             val literal = linked?.let { SlotDraft.Literal(it.value) } ?: SlotDraft.Literal()
                             setSlots(slots.replaceSlot(i, literal))
@@ -148,21 +149,21 @@ internal fun EventRuleEditor(
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton({ setSlots(slots + SlotDraft.Literal()) }) {
-                        ActionLabel(R.drawable.ic_add, "手动添加")
+                        ActionLabel(R.drawable.ic_add, "添加时段")
                     }
                     TextButton({ choose(PickerTarget.AppendSlots) }) {
-                        ActionLabel(R.drawable.ic_library_books, "使用已有")
+                        ActionLabel(R.drawable.ic_library_books, "选择已有${TimeKind.SLOT.label}")
                     }
                 }
             }
         }
-        EditorBlock(if (repeatId == null) null else "重复设置") {
+        EditorBlock(if (repeatId == null) null else TimeKind.REPEAT.label) {
             FieldControls(repeatId, pattern, { choose(PickerTarget.Recurrence) },
-                { create(PickerTarget.Recurrence) { SharedRecurrence("重复规则", currentRepeat()) } },
-                { apply(PickerTarget.Recurrence, listOf(TimeChoice(null, pattern ?: SharedRecurrence("重复规则", Recurrence.Daily)))) },
-                label = "重复设置") {
+                { create(PickerTarget.Recurrence) { SharedRecurrence(TimeKind.REPEAT.label, currentRepeat()) } },
+                { apply(PickerTarget.Recurrence, listOf(TimeChoice(null, pattern ?: SharedRecurrence(TimeKind.REPEAT.label, Recurrence.Daily)))) },
+                label = TimeKind.REPEAT.label) {
                 key(revision) { RecurrenceEditor(repeat) { error = null } }
             }
             IntervalHint(if (repeatId != null) pattern?.value else repeat.value,
@@ -190,13 +191,20 @@ private fun FieldControls(
 ) {
     var details by rememberSaveable(id) { mutableStateOf(false) }
     if (id == null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (!isSlot) TextButton(choose) { ActionLabel(R.drawable.ic_library_books, "使用已有") }
-            MoreMenu { hide ->
-                if (isSlot) MenuAction("替换当前时段", hide, icon = R.drawable.ic_swap_horiz, action = choose)
-                MenuAction("保存到共享库", hide, icon = R.drawable.ic_bookmark_add, action = create)
-                if (remove != null) MenuAction("移除时段", hide, destructive = true, icon = R.drawable.ic_delete_outline, action = remove)
+        FlowRow(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!isSlot) TextButton(choose, Modifier.weight(1f, fill = false)) {
+                    ActionLabel(R.drawable.ic_library_books, "选择已有$label")
+                }
+                MoreMenu { hide ->
+                    if (isSlot) MenuAction("替换当前时段", hide, icon = R.drawable.ic_swap_horiz, action = choose)
+                    MenuAction("保存到共享时间库", hide, icon = R.drawable.ic_bookmark_add, action = create)
+                    if (remove != null) MenuAction("移除时段", hide, destructive = true, icon = R.drawable.ic_delete_outline, action = remove)
+                }
             }
         }
         content()
@@ -206,7 +214,7 @@ private fun FieldControls(
                 MenuAction("更换关联", hide, icon = R.drawable.ic_swap_horiz, action = choose)
                 MenuAction(if (time != null) "解除关联并编辑" else "改为手动填写", hide,
                     icon = if (time != null) R.drawable.ic_link_off else R.drawable.ic_edit, action = detach)
-                if (time != null) MenuAction("查看共享内容", hide) { details = true }
+                if (time != null) MenuAction("查看共享时间", hide) { details = true }
                 if (remove != null) MenuAction("移除时段", hide, destructive = true, icon = R.drawable.ic_delete_outline, action = remove)
             }
         }
@@ -216,7 +224,7 @@ private fun FieldControls(
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 TimeSummary(time)
                 Text("可在事件页的「管理共享时间」中修改。")
-            } }, confirmButton = { TextButton({ details = false }) { Text("关闭") } })
+            } }, confirmButton = { TextButton({ details = false }) { Text(stringResource(R.string.action_close)) } })
     }
 }
 
@@ -225,7 +233,7 @@ private fun LinkedValueCard(time: SharedTime?, menu: @Composable () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
         Row(Modifier.fillMaxWidth().padding(12.dp)) {
             Column(Modifier.weight(1f)) {
-                if (time == null) EditorError("关联不可用，请同步或更换关联")
+                if (time == null) EditorError("共享时间不可用，请同步或更换关联")
                 else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(painterResource(R.drawable.ic_link), "已关联", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)

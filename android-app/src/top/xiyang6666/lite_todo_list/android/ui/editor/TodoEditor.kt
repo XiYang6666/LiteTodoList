@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +33,23 @@ import top.xiyang6666.lite_todo_list.android.ui.components.TimeField
 import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
 import kotlin.time.Instant
 
+internal enum class TodoInputError { TITLE, DEADLINE, PUBLICATION, ORDER }
+
+@Composable
+private fun TodoInputError.message() = stringResource(when (this) {
+    TodoInputError.TITLE -> R.string.title_required
+    TodoInputError.DEADLINE -> R.string.invalid_local_deadline
+    TodoInputError.PUBLICATION -> R.string.invalid_local_publication
+    TodoInputError.ORDER -> R.string.publication_before_deadline
+})
+
+internal fun validateTodoTimes(deadline: Instant, validDeadline: Boolean, scheduled: Boolean, publishAt: Instant?): TodoInputError? = when {
+    !validDeadline -> TodoInputError.DEADLINE
+    scheduled && publishAt == null -> TodoInputError.PUBLICATION
+    publishAt != null && publishAt >= deadline -> TodoInputError.ORDER
+    else -> null
+}
+
 @Composable
 internal fun TodoEditor(
     initialDay: LocalDate,
@@ -51,7 +70,8 @@ internal fun TodoEditor(
     var publicationTime by rememberSaveable { mutableStateOf(initialPublication?.time?.toString() ?: "09:00") }
     var scheduled by rememberSaveable { mutableStateOf(initialPublication != null) }
     var discard by rememberSaveable { mutableStateOf(false) }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by rememberSaveable { mutableStateOf<TodoInputError?>(null) }
+    val message = error?.message()
     val date = LocalDate.parse(dateText)
     val time = LocalTime.parse(timeText)
     val publication =
@@ -68,11 +88,11 @@ internal fun TodoEditor(
 
     BackHandler(onBack = requestClose)
     EditorPage(
-        title = if (todo == null) "新建待办" else "编辑待办",
+        title = if (todo == null) stringResource(R.string.create_todo) else "编辑待办",
         primaryLabel = "保存待办", scroll = rememberScrollState(), close = requestClose, saveState = saveState,
         submit = submit@{
             if (title.isBlank()) {
-                error = "请输入标题"
+                error = TodoInputError.TITLE
                 return@submit
             }
             val local = LocalDateTime(date, time)
@@ -81,31 +101,24 @@ internal fun TodoEditor(
                 if (it == initialPublication) todo.publishAt
                 else it.toInstant(zone).takeIf { instant -> instant.toLocalDateTime(zone) == it }
             }
-            error = when {
-                deadline.toLocalDateTime(zone) != local -> "该时区没有这个截止时间"
-                publication != null && publishAt == null -> "该时区没有这个发布时间"
-                publishAt != null && publishAt >= deadline -> "发布时间必须早于截止时间"
-                else -> {
-                    onSave(title.trim(), description.trim(), deadline, publishAt)
-                    null
-                }
-            }
+            error = validateTodoTimes(deadline, deadline.toLocalDateTime(zone) == local, scheduled, publishAt)
+            if (error == null) onSave(title.trim(), description.trim(), deadline, publishAt)
         },
     ) {
-        EditorBlock("基本信息") {
+        EditorBlock(stringResource(R.string.basic_info)) {
             OutlinedTextField(
                 title,
                 { title = it; error = null },
                 Modifier.fillMaxWidth(),
-                label = { Text("标题") },
+                label = { Text(stringResource(R.string.title)) },
                 singleLine = true,
                 enabled = canEdit,
-                isError = error != null && title.isBlank()
+                isError = error == TodoInputError.TITLE
             )
-            EditorError(error.takeIf { title.isBlank() })
+            EditorError(message.takeIf { error == TodoInputError.TITLE })
             OutlinedTextField(
                 description, { description = it }, Modifier.fillMaxWidth(),
-                label = { Text("备注") }, enabled = canEdit
+                label = { Text(stringResource(R.string.description)) }, enabled = canEdit
             )
             category.Field()
         }
@@ -113,7 +126,7 @@ internal fun TodoEditor(
             Text(zone.id, style = MaterialTheme.typography.bodySmall)
             DateField("截止日期", date, canEdit) { dateText = it.toString(); error = null }
             TimeField("截止时间", timeText, enabled = canEdit) { timeText = it; error = null }
-            EditorError(error.takeIf { it == "该时区没有这个截止时间" })
+            EditorError(message.takeIf { error == TodoInputError.DEADLINE })
         }
         EditorBlock("定时发布") {
             FieldVisibility(scheduled) {
@@ -121,10 +134,10 @@ internal fun TodoEditor(
                     publicationDate = it.toString(); error = null
                 }
                 TimeField("发布时间", publicationTime, enabled = canEdit) { publicationTime = it; error = null }
-                EditorError(error.takeIf { title.isNotBlank() && it != "该时区没有这个截止时间" })
+                EditorError(message.takeIf { error == TodoInputError.PUBLICATION || error == TodoInputError.ORDER })
             }
             TextButton(onClick = { scheduled = !scheduled; error = null }, enabled = canEdit) {
-                Text(if (scheduled) "取消定时发布" else "设置发布时间")
+                Text(if (scheduled) "取消定时发布" else "设置定时发布")
             }
         }
     }

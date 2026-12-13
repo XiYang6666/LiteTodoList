@@ -49,8 +49,6 @@ internal data class HomeRange(val option: RangeOption, val dates: LocalDateRange
         RangeOption.CUSTOM -> checkNotNull(dates)
     }
 
-    fun label(): String = dates?.let { "${it.start} 至 ${it.endInclusive}" } ?: option.label
-
     fun encode(): String = dates?.let { "${option.name},${it.start},${it.endInclusive}" } ?: option.name
 
     companion object {

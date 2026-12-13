@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
@@ -32,8 +33,8 @@ internal val SharedTime.kind get() = when (this) {
 @Composable
 internal fun TimeSummary(time: SharedTime) {
     when (time) {
-        is SharedDateRange -> Text("${time.value.start} 至 ${time.value.endInclusive}")
-        is SharedTimeSlot -> Text("${time.value.start} – ${time.value.endLabel()}")
+        is SharedDateRange -> Text(time.value.shortLabel())
+        is SharedTimeSlot -> Text("${time.value.start}–${time.value.endLabel()}")
         is SharedRecurrence -> RecurrenceSummary(time.value, true)
     }
 }
@@ -58,7 +59,7 @@ internal fun Agenda.choices(kind: TimeKind, library: Boolean): List<TimeChoice> 
         }
     } else {
         for (entry in eventDefinitions) entry.item.rules.forEachIndexed { i, rule ->
-            val name = "${entry.item.title} · 规则 ${i + 1}"
+            val name = "${entry.item.title} · 事件规则 ${i + 1}"
             when (kind) {
                 TimeKind.DATES -> resolver.dates(rule.dateRange)?.let { add(TimeChoice(null, SharedDateRange(name, it))) }
                 TimeKind.REPEAT -> resolver.recurrence(rule.recurrence)?.let { add(TimeChoice(null, SharedRecurrence(name, it))) }
@@ -87,22 +88,26 @@ internal fun SharedValuePicker(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).padding(horizontal = 16.dp).imePadding()) {
-            val count = if (multiple && selected.isNotEmpty()) " · 已选 ${selected.size} 项" else ""
-            Text("选择${kind.label}$count", style = MaterialTheme.typography.titleLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(library, { library = true }, label = { Text("共享库") })
-                FilterChip(!library, { library = false }, label = { Text("已有事件") })
-            }
-            OutlinedTextField(query, {
-                query = it
-                if (!multiple && selected.singleOrNull()?.time?.name?.contains(it.trim(), ignoreCase = true) == false) {
-                    selection = intArrayOf()
-                }
-            }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text(if (library) "搜索名称" else "搜索事件") })
             LazyColumn(Modifier.weight(1f)) {
+                item(key = "search") {
+                    val count = if (multiple && selected.isNotEmpty()) " · 已选 ${selected.size} 项" else ""
+                    Text("选择${kind.label}$count", style = MaterialTheme.typography.titleLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(library, { library = true }, label = { Text(stringResource(R.string.shared_time_library)) })
+                        FilterChip(!library, { library = false }, label = { Text("已有事件") })
+                    }
+                    OutlinedTextField(query, {
+                        query = it
+                        if (!multiple && selected.singleOrNull()?.time?.name?.contains(it.trim(), ignoreCase = true) == false) {
+                            selection = intArrayOf()
+                        }
+                    }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text(if (library) stringResource(R.string.search_shared_time) else "搜索事件") })
+                    Text(stringResource(R.string.copy_hint), style = MaterialTheme.typography.bodySmall)
+                    if (library) Text(stringResource(R.string.link_hint), style = MaterialTheme.typography.bodySmall)
+                }
                 if (visible.isEmpty()) item {
-                    Text(if (choices.isEmpty()) "暂无可用的${kind.label}" else "没有匹配的${kind.label}", Modifier.padding(16.dp))
+                    Text(if (choices.isEmpty() && query.isBlank()) "暂无可用的${kind.label}" else "没有匹配的${kind.label}", Modifier.padding(16.dp))
                 }
                 items(visible, key = { it }) { i ->
                     val time = choices[i].time
@@ -120,8 +125,8 @@ internal fun SharedValuePicker(
                 }
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(close) { Text("取消") }
-                TextButton({ apply(selected.map { it.copy(id = null) }) }, enabled = selected.isNotEmpty()) { ActionLabel(R.drawable.ic_content_copy, "复制填入") }
+                TextButton(close) { Text(stringResource(R.string.action_cancel)) }
+                TextButton({ apply(selected.map { it.copy(id = null) }) }, enabled = selected.isNotEmpty()) { ActionLabel(R.drawable.ic_content_copy, "复制使用") }
                 if (library) Button({ apply(selected) }, enabled = selected.isNotEmpty()) { ActionLabel(R.drawable.ic_link, "关联使用") }
             }
         }
@@ -146,14 +151,16 @@ internal fun CopyRulePicker(agenda: Agenda, close: () -> Unit, copy: (EventRule)
         }) {
         if (rule == null) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("搜索事件") }, singleLine = true)
-            for (entry in agenda.eventDefinitions.filter { it.item.title.contains(query.trim(), true) }) {
+            val matches = agenda.eventDefinitions.filter { it.item.title.contains(query.trim(), true) }
+            if (matches.isEmpty()) Text("没有匹配的事件")
+            for (entry in matches) {
                 EditorBlock(entry.item.title) {
                     entry.item.rules.forEachIndexed { index, source ->
                         val value = agenda.resolver.resolve(source)
                         OutlinedCard(onClick = { selected = Json.encodeToString(value!!.literal()) },
                             enabled = value != null, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp)) {
-                                Text("规则 ${index + 1}")
+                                Text("事件规则 ${index + 1}")
                                 EventRuleSummary(source, agenda.resolver, true)
                             }
                         }
@@ -161,14 +168,14 @@ internal fun CopyRulePicker(agenda: Agenda, close: () -> Unit, copy: (EventRule)
                 }
             }
         } else {
-            EditorBlock("选择要复制的内容") {
-                CheckRow("日期范围", dates) { dates = it }
+            EditorBlock("选择要复制的规则内容") {
+                CheckRow(TimeKind.DATES.label, dates) { dates = it }
                 Text(rule.dateSummary(agenda.resolver))
-                CheckRow("重复设置", repeat) { repeat = it }
+                CheckRow(TimeKind.REPEAT.label, repeat) { repeat = it }
                 RecurrenceSummary(agenda.resolver.recurrence(rule.recurrence)!!, true)
-                CheckRow("时段", slots) { slots = it }
+                CheckRow(TimeKind.SLOT.label, slots) { slots = it }
                 Text(rule.timeSummary(agenda.resolver))
-                TextButton({ selected = null }) { Text("重新选择规则") }
+                TextButton({ selected = null }) { Text("重新选择事件规则") }
             }
         }
     }

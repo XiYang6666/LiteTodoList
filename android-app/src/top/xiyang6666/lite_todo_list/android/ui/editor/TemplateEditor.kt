@@ -1,5 +1,8 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
+import top.xiyang6666.lite_todo_list.android.R
+import androidx.compose.ui.res.stringResource
+import top.xiyang6666.lite_todo_list.android.ui.components.shortLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -103,8 +106,8 @@ internal fun TemplateEditor(
     val dirty = category.dirty || title != template?.title.orEmpty() || description != template?.description.orEmpty() ||
         zone != (template?.zoneId ?: deviceZone.id) || deadlineDraft != initialDeadline || rules != template?.rules.orEmpty()
     EditorForm(
-        title = if (template == null) "新建待办模板" else "编辑待办模板",
-        primaryLabel = "预览并继续",
+        title = if (template == null) stringResource(R.string.create_template) else "编辑待办模板",
+        primaryLabel = "预览待办模板",
         scroll = scroll,
         close = { if (dirty) discard = true else close() },
         submit = submit@{
@@ -120,7 +123,7 @@ internal fun TemplateEditor(
             val deadline = try {
                 if (template != null && deadlineDraft == initialDeadline) template.deadlineRule else deadlineDraft.toRule()
             } catch (invalid: IllegalArgumentException) {
-                deadlineError = invalid.message ?: "请检查模板中的截止规则"
+                deadlineError = invalid.message ?: "请检查待办模板的截止规则"
                 return@submit
             }
             val draft = TodoTemplate(title.trim(), description.trim(), rules, checkNotNull(zoneId), deadline, category.id)
@@ -129,26 +132,26 @@ internal fun TemplateEditor(
             previewTemplateJson = Json.encodeToString(draft)
         },
     ) {
-        EditorBlock("基本信息") {
+        EditorBlock(stringResource(R.string.basic_info)) {
             OutlinedTextField(title, { title = it; if (errorField == "title") errorField = null },
-                Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true, isError = errorField == "title")
-            EditorError("请输入标题".takeIf { errorField == "title" })
-            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("备注") })
+                Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.title)) }, singleLine = true, isError = errorField == "title")
+            EditorError(stringResource(R.string.title_required).takeIf { errorField == "title" })
+            OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.description)) })
             category.Field()
         }
-        EditorBlock("发布规则") {
+        EditorBlock(stringResource(R.string.publication_rule)) {
             OutlinedTextField(zone, { zone = it; if (errorField == "zone") errorField = null },
-                Modifier.fillMaxWidth(), label = { Text("时区") }, singleLine = true, isError = errorField == "zone")
-            EditorError("请输入有效的时区，例如 Asia/Shanghai".takeIf { errorField == "zone" })
+                Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.time_zone)) }, singleLine = true, isError = errorField == "zone")
+            EditorError(stringResource(R.string.invalid_zone).takeIf { errorField == "zone" })
             rules.forEachIndexed { ruleIndex, rule ->
-                RuleCard(edit = { editing = ruleIndex }, remove = {
+                RuleCard(stringResource(R.string.publication_rule), edit = { editing = ruleIndex }, remove = {
                     rulesJson = Json.encodeToString(rules.filterIndexed { i, _ -> i != ruleIndex })
                 }) { PublicationRuleSummary(rule) }
             }
             TextButton(onClick = { editing = rules.size }) { Text("添加发布规则") }
             EditorError("请至少添加一条发布规则".takeIf { errorField == "rules" })
         }
-        EditorBlock("截止规则") {
+        EditorBlock(stringResource(R.string.deadline_rule)) {
             DeadlineFields(deadlineDraft) {
                 deadlineDraft = it
                 deadlineError = null
@@ -159,29 +162,33 @@ internal fun TemplateEditor(
     ConfirmDiscard(discard, { discard = false }, close)
 }
 
-internal enum class RulePattern(val label: String) { DAILY("每天"), WEEKDAYS("每周"), ADVANCED("高级条件") }
+internal enum class RulePattern(val label: String) { DAILY("每天"), WEEKDAYS("每周"), ADVANCED("高级重复") }
 
 @Composable
 internal fun PublicationRuleSummary(rule: TodoPublicationRule, showConditions: Boolean = false) {
-    Text("${rule.dateRange.start} 至 ${rule.dateRange.endInclusive}")
+    Text(rule.dateRange.shortLabel())
     Text(rule.times.sorted().joinToString("、"), style = MaterialTheme.typography.bodyMedium)
     RecurrenceSummary(rule.recurrence, showConditions)
 }
 
+internal fun Recurrence.summaryLabel(showConditions: Boolean): String? {
+    val weekly = (conditionGroups.singleOrNull()?.conditions?.singleOrNull()
+        as? RecurrenceCondition.Include)?.selector as? DateSelector.DaysOfWeek
+    return when {
+        this == Recurrence.Daily -> RulePattern.DAILY.label
+        weekly != null -> weekly.days.sorted().joinToString("、") { weekdays[it.ordinal] }
+        !showConditions -> "${RulePattern.ADVANCED.label} · ${conditionGroups.size} 个条件组"
+        else -> null
+    }
+}
+
 @Composable
 internal fun RecurrenceSummary(recurrence: Recurrence, showConditions: Boolean) {
-    val weekly = (recurrence.conditionGroups.singleOrNull()?.conditions?.singleOrNull()
-        as? RecurrenceCondition.Include)?.selector as? DateSelector.DaysOfWeek
-    when {
-        recurrence == Recurrence.Daily -> Text("每天", style = MaterialTheme.typography.bodySmall)
-        weekly != null -> Text(weekly.days.sorted().joinToString("、") { weekdays[it.ordinal] },
-            style = MaterialTheme.typography.bodySmall)
-        !showConditions -> Text("高级重复 · ${recurrence.conditionGroups.size} 组条件",
-            style = MaterialTheme.typography.bodySmall)
-        else -> recurrence.conditionGroups.forEachIndexed { index, group ->
-            Text("条件组 ${index + 1}", style = MaterialTheme.typography.titleSmall)
-            group.conditions.forEach { ConditionSummary(it) }
-        }
+    val label = recurrence.summaryLabel(showConditions)
+    if (label != null) Text(label, style = MaterialTheme.typography.bodySmall)
+    else recurrence.conditionGroups.forEachIndexed { index, group ->
+        Text("条件组 ${index + 1}", style = MaterialTheme.typography.titleSmall)
+        group.conditions.forEach { ConditionSummary(it) }
     }
 }
 
@@ -203,15 +210,15 @@ private fun PublicationRuleEditor(
         duplicate = updated == null
         if (updated != null) encodedTimes = updated.sorted().joinToString(",")
     }
-    ScheduleRuleForm("发布规则", rule?.dateRange ?: today..today.plus(1, DateTimeUnit.YEAR),
-        rule?.recurrence, close, timeSection = "适用日期", fieldsReady = times.isNotEmpty(), fields = {
+    ScheduleRuleForm(stringResource(R.string.publication_rule), rule?.dateRange ?: today..today.plus(1, DateTimeUnit.YEAR),
+        rule?.recurrence, close, fieldsReady = times.isNotEmpty(), fields = {
             EditorSection("发布时间", divider = true)
             for (time in times.sorted()) key(time) {
                 ListItem(
-                    modifier = Modifier.clickable(onClickLabel = "编辑 $time") { editingTime = time.toString() },
+                    modifier = Modifier.clickable(onClickLabel = "编辑发布时间 $time") { editingTime = time.toString() },
                     trailingContent = {
-                        MoreMenu("管理 $time") { closeMenu ->
-                            MenuAction("移除", closeMenu, destructive = true) {
+                        MoreMenu("管理发布时间 $time") { closeMenu ->
+                            MenuAction("移除发布时间", closeMenu, destructive = true) {
                                 encodedTimes = (times - time).sorted().joinToString(",")
                                 duplicate = false
                             }
@@ -241,7 +248,6 @@ internal fun ScheduleRuleForm(
     initialDates: LocalDateRange,
     existing: Recurrence?,
     close: () -> Unit,
-    timeSection: String = "日期与时段",
     fieldsReady: Boolean = true,
     fields: @Composable () -> Unit,
     apply: (LocalDateRange, Recurrence) -> Unit,
@@ -257,10 +263,10 @@ internal fun ScheduleRuleForm(
 
     EditorForm(
         title = title,
-        primaryLabel = "应用规则",
+        primaryLabel = stringResource(R.string.action_apply_rule),
         scroll = scroll,
         close = close,
-        backLabel = "取消",
+        backLabel = stringResource(R.string.action_cancel),
         enabled = dates != null && fieldsReady,
         submit = submit@{
             if (dates == null) return@submit
@@ -277,12 +283,12 @@ internal fun ScheduleRuleForm(
             }
         },
     ) {
-        EditorBlock(timeSection) {
+        EditorBlock(TimeKind.DATES.label) {
             DateRangeFields(from, { from = it }, through, { through = it })
             fields()
             EditorError(error.takeIf { errorSection == "time" })
         }
-        EditorBlock("重复设置") {
+        EditorBlock(TimeKind.REPEAT.label) {
             RecurrenceEditor(repeat) { if (errorSection == "recurrence") error = null }
             EditorError(error.takeIf { errorSection == "recurrence" })
         }
