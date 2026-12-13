@@ -218,6 +218,8 @@ class LiteTodoListCore(
     val defaultTimeZone: TimeZone
         get() = configuredTimeZone ?: TimeZone.UTC
 
+    val syncSummary: LocalSyncSummary get() = store.read().syncSummary()
+
     val conflicts: List<SyncConflict>
         get() {
             val state = store.read()

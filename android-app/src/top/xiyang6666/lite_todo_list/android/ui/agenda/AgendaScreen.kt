@@ -47,7 +47,7 @@ import top.xiyang6666.lite_todo_list.core.sync.CalendarEvent
 import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
 import top.xiyang6666.lite_todo_list.core.sync.RecordValue
 import kotlin.time.Instant
-import top.xiyang6666.lite_todo_list.core.sync.SharedTime
+import top.xiyang6666.lite_todo_list.android.ui.conflict.ConflictDialog
 import kotlin.uuid.Uuid
 import top.xiyang6666.lite_todo_list.core.RecordEdit
 import top.xiyang6666.lite_todo_list.core.model.Todo
@@ -110,6 +110,9 @@ private fun AgendaTopBar(
                 MenuAction(stringResource(R.string.calendar_settings), closeMenu) { open("calendarSettings") }
                 if (state.conflicts.isNotEmpty()) {
                     MenuAction("处理同步冲突（${state.conflicts.size}）", closeMenu) { open("conflict") }
+                }
+                state.syncStatus()?.let { status ->
+                    DropdownMenuItem(text = { Text(status) }, enabled = false, onClick = {})
                 }
                 if (agenda != null) state.lastSyncAt?.let {
                     DropdownMenuItem(text = { Text("上次同步 ${it.label(agenda, minutePrecision = true)}") }, enabled = false, onClick = {})
@@ -319,7 +322,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             pageStates.SaveableStateProvider(view?.name ?: "main") {
                 if (view != null) {
                     AgendaList(Page.TODOS, view, agenda, padding, todoFilter, { todoFilter = it }, state.homeFilters,
-                        state.syncError, state.conflicts.size, actions, ::open, {})
+                        state.syncError, state.conflicts.size, state.syncStatus(), actions, ::open, {})
                 } else HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
@@ -332,7 +335,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                             openSettings = { open("calendarSettings") })
                     } else AgendaList(
                         destination, null, agenda, padding, todoFilter, { todoFilter = it }, state.homeFilters,
-                        state.syncError, state.conflicts.size, actions, ::open, { todoView = TodoView.OVERDUE }, filters[destination],
+                        state.syncError, state.conflicts.size, state.syncStatus(), actions, ::open, { todoView = TodoView.OVERDUE }, filters[destination],
                     )
                 }
             }
@@ -409,20 +412,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             actions.connect(it)
             close()
         }
-        "conflict" -> state.conflicts.firstOrNull()?.let { conflict ->
-            AlertDialog(
-                onDismissRequest = close,
-                title = { Text("同步冲突") },
-                text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((label, record) in listOf("本地版本" to conflict.local, "服务器版本" to conflict.remote?.value)) {
-                        Text("$label　${record.summary(categories)}")
-                        if (record is SharedTime) top.xiyang6666.lite_todo_list.android.ui.editor.TimeSummary(record)
-                    }
-                } },
-                confirmButton = { TextButton(onClick = { actions.resolve(conflict, true); close() }) { Text("保留本地版本") } },
-                dismissButton = { TextButton(onClick = { actions.resolve(conflict, false); close() }) { Text("采用服务器版本") } },
-            )
-        }
+        "conflict" -> if (agenda != null) ConflictDialog(state.conflicts, agenda.zone, close, actions::resolve)
     }
 }
 
@@ -437,6 +427,7 @@ private fun AgendaList(
     filters: HomeFilters,
     syncError: String?,
     conflicts: Int,
+    syncStatus: String?,
     actions: AgendaViewModel,
     open: (String, String?) -> Unit,
     showOverdue: () -> Unit,
@@ -447,11 +438,13 @@ private fun AgendaList(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
             bottom = if (view != null) 20.dp else 96.dp),
     ) {
-        if (destination == Page.HOME && view == null && (syncError != null || conflicts > 0)) {
+        if (destination == Page.HOME && view == null && (syncError != null || conflicts > 0 || syncStatus != null)) {
             item {
+                syncStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 if (conflicts > 0) TextButton(onClick = { open("conflict", null) }) {
                     Text("处理同步冲突（${conflicts}）")
-                } else syncError?.let {
+                }
+                syncError?.let {
                     TextButton(onClick = { open("syncSettings", null) }) {
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }
@@ -812,19 +805,16 @@ private fun ConfirmDialog(title: String, message: String, label: String, onDismi
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
 }
 
-private fun RecordValue?.summary(categories: Map<Uuid, Category>): String = when (this) {
-    is SharedTime -> "共享时间 · $name" + if (archived) "（已归档）" else ""
-    is RecordValue.Category -> "分类 ${category.name} · ${category.hue}°"
-    is RecordValue.CategoryOrder -> "分类顺序 " + categoryIds.mapNotNull { categories[it]?.name }.joinToString(" → ")
-    is RecordValue.Todo -> "${todo.title} · ${todo.status.label()}"
-    is RecordValue.Event -> event.title
-    is RecordValue.TodoTemplateHistory -> history.current?.title ?: "已停用的待办模板"
-    is RecordValue.TodoOccurrence -> "${occurrence.todo.title} · ${occurrence.todo.status.label()}"
-    is RecordValue.Settings -> defaultZoneId
-    null -> "无记录"
+internal fun AgendaUiState.syncStatus(): String? {
+    if (connection == null) return if (summary.hasLocalData) "仅保存在本地" else null
+    return buildList {
+        if (syncing) add("正在同步")
+        if (summary.pendingCount > 0) add("${summary.pendingCount} 条修改待同步")
+        if (summary.conflictCount > 0) add("${summary.conflictCount} 条同步冲突")
+    }.joinToString(" · ").ifEmpty { null }
 }
 
-private fun TodoStatus.label(): String = when (this) {
+internal fun TodoStatus.label(): String = when (this) {
     TodoStatus.INCOMPLETE -> "未完成"
     TodoStatus.COMPLETED -> "已完成"
     TodoStatus.SKIPPED -> "已跳过"

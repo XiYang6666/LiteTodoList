@@ -53,3 +53,13 @@ internal fun ClientState.conflict(key: String): SyncConflict? {
     if (queue.none { it.conflicted }) return null
     return SyncConflict(key, queue, recordDrafts[key], records[key])
 }
+
+
+data class LocalSyncSummary(val pendingCount: Int, val conflictCount: Int, val hasLocalData: Boolean)
+
+fun ClientState.syncSummary(): LocalSyncSummary {
+    val conflicts = pending.filter { it.conflicted }.mapTo(mutableSetOf()) { it.operation.key }
+    val changed = pending.mapTo(mutableSetOf()) { it.operation.key } + recordDrafts.keys
+    return LocalSyncSummary((changed - conflicts).size, conflicts.size,
+        changed.isNotEmpty() || records.isNotEmpty() || deletedTodos.isNotEmpty())
+}

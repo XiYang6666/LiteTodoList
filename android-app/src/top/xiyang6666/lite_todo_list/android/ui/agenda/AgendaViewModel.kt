@@ -41,6 +41,7 @@ import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
 import top.xiyang6666.lite_todo_list.core.sync.ConflictResolution
 import top.xiyang6666.lite_todo_list.core.sync.ConflictResolutionResult
+import top.xiyang6666.lite_todo_list.core.sync.LocalSyncSummary
 import top.xiyang6666.lite_todo_list.core.sync.SyncConflict
 import javax.net.ssl.SSLException
 import java.net.ConnectException
@@ -59,6 +60,7 @@ internal data class AgendaUiState(
     val calendarSettings: CalendarSettings = CalendarSettings(),
     val loading: Boolean = true,
     val connection: Connection? = null,
+    val summary: LocalSyncSummary = LocalSyncSummary(0, 0, false),
     val conflicts: List<SyncConflict> = emptyList(),
     val syncing: Boolean = false,
     val lastSyncAt: Instant? = null,
@@ -147,13 +149,13 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             try {
-                val (agenda, conflicts) = withContext(Dispatchers.IO) {
-                    active.core.agenda(snapshot.homeFilters, snapshot.calendar, Clock.System.now(),
-                        TimeZone.currentSystemDefault(), snapshot.calendarSettings) to active.core.conflicts
+                val (agenda, conflicts, summary) = withContext(Dispatchers.IO) {
+                    Triple(active.core.agenda(snapshot.homeFilters, snapshot.calendar, Clock.System.now(),
+                        TimeZone.currentSystemDefault(), snapshot.calendarSettings), active.core.conflicts, active.core.syncSummary)
                 }
                 calendarJob?.cancel()
                 periods = CalendarPeriods(agenda)
-                mutableState.update { it.copy(agenda = agenda, conflicts = conflicts, loading = false) }
+                mutableState.update { it.copy(agenda = agenda, conflicts = conflicts, summary = summary, loading = false) }
                 // Navigation can change while the background refresh is reading the store.
                 updatePeriod(state.value.calendar)
             } catch (error: Exception) {

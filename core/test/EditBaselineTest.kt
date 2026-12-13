@@ -53,4 +53,17 @@ class EditBaselineTest {
         core.reorderCategories(ids.reversed())
         assertFailsWith<IllegalArgumentException> { core.reorderCategories(listOf(a, b), ids) }
     }
+
+    @Test
+    fun summaryCountsDistinctKeysAndRetainsPendingDeletion() {
+        val id = core.saveTodo(todo)
+        val draft = store.read().recordDrafts.values.single()
+        store.update { it.copy(pending = listOf(draft.copy(submitted = true))) }
+        core.delete(id)
+        assertEquals(LocalSyncSummary(1, 0, true), core.syncSummary)
+        store.update { it.copy(pending = listOf(draft.copy(submitted = true, conflicted = true))) }
+        assertEquals(LocalSyncSummary(0, 1, true), core.syncSummary)
+        core.saveTodo(todo)
+        assertEquals(LocalSyncSummary(1, 1, true), core.syncSummary)
+    }
 }
