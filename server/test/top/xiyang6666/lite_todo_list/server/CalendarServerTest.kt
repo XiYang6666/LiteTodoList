@@ -126,7 +126,7 @@ class CalendarServerTest {
         assertEquals(original.result, retry.result)
         assertEquals(original.cursor, retry.cursor)
         assertTrue(retry.records.isEmpty())
-        val conflicting = operation.copy(operationId = Uuid.random())
+        val conflicting = operation.copy(operationId = Uuid.random(), value = RecordValue.Todo(todo.copy(title = "Other")))
         assertEquals(OperationResult.Conflict, sync(SyncRequest(original.cursor, conflicting)).result)
 
         val eventDate = LocalDate(2026, 12, 7)

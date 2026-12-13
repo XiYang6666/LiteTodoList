@@ -210,7 +210,7 @@ class TodoDeletionSyncTest {
         val deleted = send(2, null)
         assertEquals(OperationResult.Applied(2), deleted.result)
         assertEquals(2L, deleted.cursor)
-        assertEquals(OperationResult.Conflict, send(1, null).result)
+        assertEquals(OperationResult.Applied(2), send(1, null).result)
     }
 
     @Test
@@ -248,6 +248,36 @@ class TodoDeletionSyncTest {
         }
         cloud.synchronize(transport)
         assertEquals("New draft", cloud.todoList.single { it.meta.id == id }.item.title)
+    }
+
+    @Test
+    fun equalOfflineChangesAndLaterConvergenceNeedNoChoice() {
+        val a = LiteTodoListCore()
+        val b = LiteTodoListCore()
+        val id = a.saveTodo(todo)
+        a.synchronize(transport)
+        b.synchronize(transport)
+        for (client in listOf(a, b)) {
+            client.setTodoStatus(id, TodoStatus.COMPLETED)
+            client.synchronize(transport)
+            assertTrue(client.conflicts.isEmpty())
+        }
+        assertEquals(2L, transport.exchange(SyncRequest(null)).cursor)
+        a.saveTodo(todo.copy(title = "A"), id)
+        b.saveTodo(todo.copy(title = "B"), id)
+        b.synchronize(transport)
+        a.synchronize(transport)
+        assertEquals(1, a.conflicts.size)
+        b.saveTodo(todo.copy(title = "A"), id)
+        b.synchronize(transport)
+        a.synchronize(transport)
+        assertTrue(a.conflicts.isEmpty())
+        for (client in listOf(a, b)) {
+            client.delete(id)
+            client.synchronize(transport)
+            assertTrue(client.conflicts.isEmpty())
+        }
+        assertEquals(5L, transport.exchange(SyncRequest(null)).cursor)
     }
 
     private class LocalClient : TextStateStorage {

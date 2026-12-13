@@ -73,12 +73,13 @@ class SyncServer(
         }
 
         val current = account.records[operation.key]
+        // Independent clients can reach the same value (including a tombstone).
+        // Acknowledge that version without appending a change or replacing a receipt.
+        if (current != null && current.value == operation.value) {
+            return account.withReceipt(operation, OperationResult.Applied(current.version))
+        }
         if (operation.baseVersion != current?.version) {
             return account.withReceipt(operation, OperationResult.Conflict)
-        }
-        if (current != null && current.value == operation.value &&
-            (operation.value is RecordValue.Todo || operation.value == null)) {
-            return account.withReceipt(operation, OperationResult.Applied(current.version))
         }
         val previous = current?.value
         val next = operation.value

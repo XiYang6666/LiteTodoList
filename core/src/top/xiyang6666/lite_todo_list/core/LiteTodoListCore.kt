@@ -580,6 +580,15 @@ class LiteTodoListCore(
         return if (remaining.size == deletedTodos.size) this else copy(deletedTodos = remaining)
     }
 
+    private fun ClientState.clearConvergedConflicts(): ClientState {
+        val keys = pending.asSequence().filter { it.conflicted }.map { it.operation.key }.filter { key ->
+            records.containsKey(key) && records[key]?.value == value(key) &&
+                pending.none { it.operation.key == key && it.submitted && !it.conflicted }
+        }.toSet()
+        if (keys.isEmpty()) return this
+        return copy(pending = pending.filterNot { it.operation.key in keys }, recordDrafts = recordDrafts - keys)
+    }
+
     private fun ClientState.applyResponse(operation: SyncOperation?, response: SyncResponse): ClientState {
         require(response.cursor >= (cursor ?: 0))
         val edits = pending.toMutableList()
@@ -612,6 +621,6 @@ class LiteTodoListCore(
         return copy(
             cursor = response.cursor, records = if (cursor == null) remote else records + remote,
             pending = edits, recordDrafts = drafts,
-        ).removeConfirmedRecordDrafts().removeRestoredTodos()
+        ).clearConvergedConflicts().removeConfirmedRecordDrafts().removeRestoredTodos()
     }
 }
