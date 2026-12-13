@@ -49,6 +49,8 @@ import top.xiyang6666.lite_todo_list.core.sync.RecordValue
 import kotlin.time.Instant
 import top.xiyang6666.lite_todo_list.core.sync.SharedTime
 import kotlin.uuid.Uuid
+import top.xiyang6666.lite_todo_list.core.RecordEdit
+import top.xiyang6666.lite_todo_list.core.model.Todo
 
 private enum class Page(val title: String, val icon: Int) {
     HOME("首页", R.drawable.nav_home),
@@ -222,7 +224,6 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun open(name: String, id: String? = null) {
-        if (name == "todo" || name == "template" || name == "event") actions.clearEditorSave()
         editingId = id
         dialog = name
     }
@@ -231,12 +232,6 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
         state.error?.let {
             snackbar.showSnackbar(it)
             actions.clearError()
-        }
-    }
-    LaunchedEffect(state.editorSave.done) {
-        if (state.editorSave.done) {
-            dialog = null
-            actions.clearEditorSave()
         }
     }
     val close = { dialog = null }
@@ -254,14 +249,30 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
         return
     }
     val defaultCategory = if (editingId == null) filters[page]?.ids?.singleOrNull() else null
-    if (dialog == "todo" && agenda != null) {
-        val todo = agenda.todos.firstOrNull { it.id == editingId }
-        if (editingId != null && todo == null) {
-            MissingDetail(closeMissing)
-        } else {
-            val picker = rememberCategoryPicker(todo?.categoryId ?: defaultCategory, actions)
-            TodoEditor(agenda.today, agenda.zone, todo, state.editorSave, picker, close) { title, description, deadline, publishAt ->
-                actions.saveTodo(editingId?.let(Uuid::parse), title, description, deadline, publishAt, picker.id)
+    if (agenda != null && dialog in setOf("todo", "event", "template")) {
+        val id = editingId?.let(Uuid::parse)
+        val live = agenda.recordFor(dialog, id)
+        RecordEditor(actions, id, live, close) { original, save, submit ->
+            when (dialog) {
+                "todo" -> {
+                    val todo = (original as? RecordValue.Todo)?.todo?.asCalendarTodo(id.toString())
+                    val picker = rememberCategoryPicker(todo?.categoryId ?: defaultCategory, actions)
+                    TodoEditor(agenda.today, agenda.zone, todo, save, picker, close) { title, description, deadline, publishAt ->
+                        submit(RecordEdit.Task(Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt, picker.id)))
+                    }
+                }
+                "event" -> {
+                    val event = (original as? RecordValue.Event)?.event
+                    EventEditor(agenda, actions, event, save,
+                        rememberCategoryPicker(event?.categoryId ?: defaultCategory, actions), close) { submit(RecordEdit.Schedule(it)) }
+                }
+                else -> {
+                    val history = (original as? RecordValue.TodoTemplateHistory)?.history
+                    TemplateEditor(agenda.today, agenda.zone, history, save,
+                        rememberCategoryPicker(history?.lastTemplate?.categoryId ?: defaultCategory, actions), close) {
+                        submit(RecordEdit.Template(it))
+                    }
+                }
             }
         }
         return
@@ -359,7 +370,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 @Suppress("DestructuringDeclaration")
                 val template = entry.item.lastTemplate
                 val active = entry.item.current != null
-                DetailDialog(template.title, close, actions = { TemplateMenu(entry.meta.id, active, actions, ::open) }) {
+                DetailDialog(template.title, close, actions = { TemplateMenu(entry.meta.id, entry.item, actions, ::open) }) {
                     CategoryLabel(template.categoryId)
                     Text(stringResource(if (active) R.string.active else R.string.inactive))
                     if (template.description.isNotBlank()) Text(template.description)
@@ -371,40 +382,16 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 }
             }
         }
-        "event" -> if (agenda != null) {
-            val id = editingId?.let(Uuid::parse)
-            val event = agenda.eventDefinitions.firstOrNull { it.meta.id == id }?.item
-            if (id != null && event == null) MissingDetail(closeMissing)
-            else EventEditor(agenda, actions, event, state.editorSave,
-                rememberCategoryPicker(event?.categoryId ?: defaultCategory, actions), close) {
-                actions.saveEvent(id, it)
+        "deleteTodo", "deleteEvent", "stopTemplate" -> if (agenda != null) {
+            val id = Uuid.parse(checkNotNull(editingId))
+            val expected = frozenRecord(id, agenda.recordFor(dialog, id))
+            val confirm = { actions.deleteRecord(id, checkNotNull(expected)); close() }
+            when (expected) {
+                is RecordValue.Event -> ConfirmDialog("删除事件", "删除「${expected.event.title}」及其所有事件实例？", "删除", close, confirm)
+                is RecordValue.Todo -> ConfirmDialog("删除待办", "「${expected.todo.title}」将移到回收站。", "删除", close, confirm)
+                is RecordValue.TodoTemplateHistory -> ConfirmDialog("停用待办模板", "停用后不再发布新的待办，已发布的待办会保留。", "停用", close, confirm)
+                else -> MissingDetail(closeMissing)
             }
-        }
-        "deleteEvent" -> {
-            val entry = agenda?.eventDefinitions?.firstOrNull { it.meta.id.toString() == editingId }
-            if (entry != null) ConfirmDialog("删除事件", "删除「${entry.item.title}」及其所有事件实例？", stringResource(R.string.action_delete), close) {
-                actions.deleteEvent(entry.meta.id)
-                close()
-            }
-        }
-        "deleteTodo" -> {
-            val todo = agenda?.todos?.firstOrNull { it.id == editingId }
-            if (todo != null) ConfirmDialog("删除待办", "「${todo.title}」将移到回收站。", stringResource(R.string.action_delete), close) {
-                actions.deleteTodo(Uuid.parse(todo.id))
-                close()
-            }
-        }
-        "template" -> if (agenda != null) {
-            val history = agenda.templates.firstOrNull { it.meta.id.toString() == editingId }?.item
-            if (editingId != null && history == null) MissingDetail(closeMissing)
-            else TemplateEditor(agenda.today, agenda.zone, history, state.editorSave,
-                rememberCategoryPicker(history?.lastTemplate?.categoryId ?: defaultCategory, actions), close) {
-                actions.saveTemplate(editingId?.let(Uuid::parse), it)
-            }
-        }
-        "stopTemplate" -> ConfirmDialog("停用待办模板", "停用后不再发布新的待办，已发布的待办会保留。", "停用", close) {
-            editingId?.let { actions.stopTemplate(Uuid.parse(it)) }
-            close()
         }
         "eventRange", "todoRange" -> if (agenda != null) {
             val pickingTodo = dialog == "todoRange"
@@ -630,9 +617,17 @@ private fun LazyListScope.templatesPage(agenda: Agenda, actions: AgendaViewModel
                 val status = stringResource(if (active) R.string.active else R.string.inactive)
                 Text("$status · ${template.rules.size} 条发布规则")
             },
-            trailingContent = { TemplateMenu(id, active, actions, open) },
+            trailingContent = { TemplateMenu(id, entry.item, actions, open) },
         ) { Column { Text(template.title); CategoryLabel(template.categoryId) } }
     }
+}
+
+private fun Agenda.recordFor(dialog: String?, id: Uuid?): RecordValue? = when (dialog) {
+    "todo", "deleteTodo" -> todos.firstOrNull { it.id == id.toString() }?.let {
+        RecordValue.Todo(Todo(it.title, it.description, it.deadline, it.status, it.publishAt, it.categoryId))
+    }
+    "event", "deleteEvent" -> eventDefinitions.firstOrNull { it.meta.id == id }?.let { RecordValue.Event(it.item) }
+    else -> templates.firstOrNull { it.meta.id == id }?.let { RecordValue.TodoTemplateHistory(it.item) }
 }
 
 private fun canManage(todo: CalendarTodo, agenda: Agenda) =
@@ -653,12 +648,12 @@ private fun TodoMenu(todo: CalendarTodo, actions: AgendaViewModel, open: (String
 }
 
 @Composable
-private fun TemplateMenu(id: Uuid, active: Boolean, actions: AgendaViewModel, open: (String, String?) -> Unit) {
+private fun TemplateMenu(id: Uuid, history: top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory, actions: AgendaViewModel, open: (String, String?) -> Unit) {
     MoreMenu { close ->
-        if (active) {
+        if (history.current != null) {
             MenuAction(stringResource(R.string.action_edit), close) { open("template", id.toString()) }
             MenuAction("停用", close, destructive = true) { open("stopTemplate", id.toString()) }
-        } else MenuAction("启用", close) { actions.resumeTemplate(id) }
+        } else MenuAction("启用", close) { actions.resumeTemplate(id, RecordValue.TodoTemplateHistory(history)) }
     }
 }
 

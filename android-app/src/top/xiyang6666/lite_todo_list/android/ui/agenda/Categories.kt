@@ -17,12 +17,13 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.xiyang6666.lite_todo_list.core.model.Category
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
+import top.xiyang6666.lite_todo_list.core.RecordEdit
+import top.xiyang6666.lite_todo_list.core.sync.RecordValue
 
 internal val LocalCategories = compositionLocalOf<Map<Uuid, Category>>(referentialEqualityPolicy()) { emptyMap() }
 
@@ -143,19 +144,22 @@ internal fun CategoryDialog(
     id: Uuid?, actions: AgendaViewModel, close: () -> Unit, saved: (Uuid) -> Unit = {},
 ) {
     val categories = LocalCategories.current
-    val current = categories[id]
-    if (id != null && current == null) {
-        LaunchedEffect(id) { close() }
-        return
+    RecordEditor(actions, id, categories[id]?.let { RecordValue.Category(it) }, close, { key, _ -> saved(key) }) { original, save, submit ->
+        CategoryForm(id, actions, close, (original as? RecordValue.Category)?.category, save.saving, save.error, submit)
     }
+}
+
+@Composable
+private fun CategoryForm(
+    id: Uuid?, actions: AgendaViewModel, close: () -> Unit, current: Category?, saving: Boolean,
+    error: String?, submit: (RecordEdit) -> Unit,
+) {
+    val categories = LocalCategories.current
     var name by rememberSaveable { mutableStateOf(current?.name.orEmpty()) }
     val initialHue = remember { current?.hue ?: suggestedHue(categories.values) }
     val slider = rememberSliderState(initialHue.toFloat(), trackRange = 0f..359f)
     val hue = slider.value.roundToInt()
     var deleting by rememberSaveable { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     val duplicate = name.trim() != current?.name && categories.values.any { it.name == name.trim() }
     if (deleting) {
         DeleteCategoryDialog(checkNotNull(id), actions, { deleting = false }, close)
@@ -165,7 +169,7 @@ internal fun CategoryDialog(
         title = { Text(if (id == null) stringResource(R.string.create_category) else stringResource(R.string.edit_category)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it; error = null }, label = { Text("分类名称") },
+                OutlinedTextField(name, { name = it }, label = { Text("分类名称") },
                     singleLine = true, isError = duplicate || error != null)
                 if (duplicate || error != null) Text(if (duplicate) "分类名称已存在" else error.orEmpty(),
                     color = MaterialTheme.colorScheme.error)
@@ -195,33 +199,22 @@ internal fun CategoryDialog(
             }
         },
         confirmButton = { TextButton(enabled = name.isNotBlank() && !duplicate && !saving, onClick = {
-            saving = true
-            scope.launch {
-                try {
-                    val result = actions.saveCategory(id, name, hue)
-                    saved(result)
-                    close()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    saving = false
-                    error = "保存分类失败，请重试"
-                }
-            }
+            submit(RecordEdit.Category(name, hue))
         }) { Text(stringResource(R.string.action_save)) } },
         dismissButton = { TextButton(close, enabled = !saving) { Text(stringResource(R.string.action_cancel)) } })
 }
 
 @Composable
 internal fun DeleteCategoryDialog(id: Uuid, actions: AgendaViewModel, cancel: () -> Unit, close: () -> Unit) {
-    val category = LocalCategories.current[id]
+    val expected = frozenRecord(id, LocalCategories.current[id]?.let { RecordValue.Category(it) }) as? RecordValue.Category
+    val category = expected?.category
     if (category == null) {
         LaunchedEffect(id) { close() }
         return
     }
     AlertDialog(onDismissRequest = cancel, title = { Text("删除分类「${category.name}」？") },
         text = { Text("关联的待办、事件和待办模板将变为未分类，已有内容会保留。") },
-        confirmButton = { TextButton({ actions.removeCategory(id); close() }) {
+        confirmButton = { TextButton({ actions.removeCategory(id, expected); close() }) {
             Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
         } }, dismissButton = { TextButton(cancel) { Text(stringResource(R.string.action_cancel)) } })
 }

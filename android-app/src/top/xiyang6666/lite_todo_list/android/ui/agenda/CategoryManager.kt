@@ -43,7 +43,7 @@ internal fun CategoryManager(actions: AgendaViewModel, close: () -> Unit) {
 
     fun move(from: Int, to: Int) {
         order = order.toMutableList().apply { add(to, removeAt(from)) }
-        if (dragging == null) actions.sortCategories(order)
+        if (dragging == null) actions.sortCategories(order, ids)
     }
 
     fun drag(delta: Float) {
@@ -94,7 +94,7 @@ internal fun CategoryManager(actions: AgendaViewModel, close: () -> Unit) {
                                         onDragCancel = { order = before; dragging = null },
                                         onDragEnd = {
                                             dragging = null
-                                            if (order != before) actions.sortCategories(order)
+                                            if (order != before) actions.sortCategories(order, ids)
                                         },
                                     ) { change, amount -> change.consume(); drag(amount.y) }
                                 }, contentAlignment = Alignment.Center) {

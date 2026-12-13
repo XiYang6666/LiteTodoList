@@ -17,6 +17,8 @@ import top.xiyang6666.lite_todo_list.android.ui.components.*
 import top.xiyang6666.lite_todo_list.core.model.*
 import top.xiyang6666.lite_todo_list.core.sync.*
 import kotlin.uuid.Uuid
+import top.xiyang6666.lite_todo_list.android.ui.agenda.RecordEditor
+import top.xiyang6666.lite_todo_list.core.RecordEdit
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -73,7 +75,7 @@ internal fun SharedTimeManager(agenda: Agenda, actions: AgendaViewModel, close: 
                         MoreMenu { hide ->
                             MenuAction(stringResource(R.string.action_edit), hide, icon = R.drawable.ic_edit) { edit(id, time) }
                             MenuAction("复制", hide, icon = R.drawable.ic_content_copy) { edit(null, time) }
-                            MenuAction(if (group) "取消归档" else "归档", hide) { actions.archiveTime(id, !group) }
+                            MenuAction(if (group) "取消归档" else "归档", hide) { actions.archiveTime(id, time) }
                         }
                     }
                 }
@@ -111,8 +113,18 @@ internal fun SharedTimeEditor(
     agenda: Agenda, actions: AgendaViewModel, kind: TimeKind, id: Uuid?, initial: SharedTime?,
     close: () -> Unit, onCreated: ((Uuid, SharedTime, Boolean) -> Unit)? = null,
 ) {
-    var name by rememberSaveable { mutableStateOf(if (onCreated == null) initial?.name.orEmpty() else "") }
     var link by rememberSaveable { mutableStateOf(true) }
+    RecordEditor(actions, id, initial, close, { key, edit -> onCreated?.invoke(key, (edit as RecordEdit.Time).time, link) }) { original, saveState, submit ->
+        SharedTimeForm(agenda, kind, id, original as? SharedTime, close, onCreated != null, link, { link = it }, saveState, submit)
+    }
+}
+
+@Composable
+private fun SharedTimeForm(
+    agenda: Agenda, kind: TimeKind, id: Uuid?, initial: SharedTime?, close: () -> Unit,
+    creatingLink: Boolean, link: Boolean, setLink: (Boolean) -> Unit, saveState: EditorSave, submit: (RecordEdit) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(if (!creatingLink) initial?.name.orEmpty() else "") }
     val range = (initial as? SharedDateRange)?.value ?: (agenda.today..agenda.today)
     var from by rememberSaveable { mutableStateOf(range.start.toString()) }
     var through by rememberSaveable { mutableStateOf(range.endInclusive.toString()) }
@@ -120,8 +132,7 @@ internal fun SharedTimeEditor(
     var start by rememberSaveable { mutableStateOf(slot?.start?.toString() ?: "09:00") }
     var end by rememberSaveable { mutableStateOf(slot?.endLabel() ?: "10:00") }
     val repeat = rememberRepeatDraft((initial as? SharedRecurrence)?.value)
-    val scope = rememberCoroutineScope()
-    var saving by remember { mutableStateOf(false) }
+    val saving = saveState.saving
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberSaveable { mutableStateOf(false) }
@@ -138,7 +149,6 @@ internal fun SharedTimeEditor(
         if (saving) return
         val time = try {
             require(name.isNotBlank()) { "请输入名称" }
-            if (id != null) require(agenda.resolver.library[id] == initial) { "共享时间已更新，请重新打开" }
             if (!confirmed && links > 0 && initial != null && value(initial.name) != initial) {
                 confirming = true
                 return
@@ -148,40 +158,27 @@ internal fun SharedTimeEditor(
             error = ex.message
             return
         }
-        saving = true
-        scope.launch {
-            try {
-                val saved = actions.saveTime(id, time)
-                onCreated?.invoke(saved, time, link)
-                close()
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (ex: Exception) {
-                error = "保存共享时间失败"
-            } finally {
-                saving = false
-            }
-        }
+        submit(RecordEdit.Time(time))
     }
     val title = when {
-        onCreated != null -> "新建共享${kind.label}"
+        creatingLink -> "新建共享${kind.label}"
         id == null -> "新建${kind.label}"
         else -> "编辑${kind.label}"
     }
     @Composable fun fields() {
         OutlinedTextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
-        if (onCreated != null) {
+        if (creatingLink) {
             TimeSummary(checkNotNull(initial))
-            CheckRow("保存后关联当前${kind.label}", link) { link = it }
+            CheckRow("保存后关联当前${kind.label}", link) { setLink(it) }
             Text("共享时间将独立保存，取消事件编辑也会保留。")
         } else when (kind) {
             TimeKind.DATES -> DateRangeFields(from, { from = it }, through, { through = it })
             TimeKind.REPEAT -> RecurrenceEditor(repeat)
             TimeKind.SLOT -> TimeSlotEditor(start, end) { a, b -> start = a; end = b }
         }
-        EditorError(error)
+        EditorError(error ?: saveState.error)
     }
-    if (onCreated != null) {
+    if (creatingLink) {
         AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text(title) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { fields() } },
             confirmButton = { TextButton({ save(false) }, enabled = !saving) { Text(stringResource(R.string.action_save)) } },
