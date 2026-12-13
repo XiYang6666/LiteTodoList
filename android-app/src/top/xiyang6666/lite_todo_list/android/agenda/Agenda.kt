@@ -185,6 +185,9 @@ internal class CalendarPeriods(agenda: Agenda) {
 
 private fun CalendarEvent.occurrenceKey() = Triple(eventId, start ?: date, endExclusive)
 
+internal fun CalendarTodo.endsDisplayDay(zone: TimeZone): Boolean =
+    deadlineAtEndOfDay && deadlineDate(zone).plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone) == deadline
+
 internal fun CalendarTodo.deadlineDate(zone: TimeZone): LocalDate =
     (if (deadlineAtEndOfDay) deadline - 1.nanoseconds else deadline).toLocalDateTime(zone).date
 

@@ -35,6 +35,25 @@ import kotlin.time.Instant
 
 class AgendaTest {
     @Test
+    fun endOfDayDependsOnTheDisplayZoneAndCalendarBoundary() {
+        val ny = TimeZone.of("America/New_York")
+        val shanghai = TimeZone.of("Asia/Shanghai")
+        val todo = top.xiyang6666.lite_todo_list.core.sync.CalendarTodo(
+            "id", "报告", Instant.parse("2026-12-13T05:00:00Z"), TodoStatus.INCOMPLETE, deadlineAtEndOfDay = true)
+        assertTrue(todo.endsDisplayDay(ny))
+        assertTrue(todo.endsDisplayDay(TimeZone.of("America/Toronto")))
+        assertEquals(LocalDate(2026, 12, 12), todo.deadlineDate(ny))
+        assertEquals(LocalDate(2026, 12, 13), todo.deadlineDate(shanghai))
+        assertTrue(!todo.endsDisplayDay(shanghai))
+        assertTrue(!todo.copy(deadlineAtEndOfDay = false).endsDisplayDay(ny))
+        for (end in listOf("2026-03-09T04:00:00Z", "2026-11-02T05:00:00Z", "2027-01-01T05:00:00Z")) {
+            val boundary = todo.copy(deadline = Instant.parse(end))
+            assertTrue(boundary.endsDisplayDay(ny))
+            assertTrue(boundary.isOverdueAt(boundary.deadline))
+        }
+    }
+
+    @Test
     fun categoryFilterCoversOverdueEventsTemplatesAndMissingReferences() {
         val now = Instant.parse("2026-12-09T12:00:00Z")
         val core = LiteTodoListCore(clock = object : Clock { override fun now() = now })

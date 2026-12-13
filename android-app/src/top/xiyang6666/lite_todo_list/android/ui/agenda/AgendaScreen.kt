@@ -808,7 +808,7 @@ private fun CalendarTodo.statusLabel(agenda: Agenda): String? = when {
 }
 
 private fun CalendarTodo.deadlineLabel(agenda: Agenda): String =
-    if (deadlineAtEndOfDay) "${deadlineDate(agenda.zone).shortLabel()} 当天结束" else deadline.label(agenda)
+    if (endsDisplayDay(agenda.zone)) "${deadlineDate(agenda.zone).shortLabel()} 当天结束" else deadline.label(agenda)
 
 @Composable
 private fun ConfirmDialog(title: String, message: String, label: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
