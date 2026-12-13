@@ -11,7 +11,11 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import top.xiyang6666.lite_todo_list.android.data.SwitchPreview
+import top.xiyang6666.lite_todo_list.android.data.preview
+import top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -53,7 +57,16 @@ import kotlin.uuid.Uuid
 
 internal const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
 
+internal sealed interface ConnectionState {
+    data class Idle(val error: String? = null) : ConnectionState
+    data object Verifying : ConnectionState
+    data class Confirm(val preview: SwitchPreview) : ConnectionState
+    data object Switching : ConnectionState
+    data object Connected : ConnectionState
+}
+
 internal data class AgendaUiState(
+    val connectionState: ConnectionState = ConnectionState.Idle(),
     val agenda: Agenda? = null,
     val homeFilters: HomeFilters = HomeFilters(),
     val calendar: CalendarSelection = CalendarSelection(),
@@ -63,6 +76,7 @@ internal data class AgendaUiState(
     val summary: LocalSyncSummary = LocalSyncSummary(0, 0, false),
     val conflicts: List<SyncConflict> = emptyList(),
     val syncing: Boolean = false,
+    val workspaceMismatch: Boolean = false,
     val lastSyncAt: Instant? = null,
     val syncError: String? = null,
     val requestLocalNetworkPermission: Boolean = false,
@@ -81,6 +95,8 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
     private var refreshJob: Job? = null
     private var syncJob: Job? = null
     private var connectionJob: Job? = null
+    private var permissionCandidate: Connection? = null
+    private val writes = Mutex()
 
     init {
         viewModelScope.launch {
@@ -153,6 +169,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
                     Triple(active.core.agenda(snapshot.homeFilters, snapshot.calendar, Clock.System.now(),
                         TimeZone.currentSystemDefault(), snapshot.calendarSettings), active.core.conflicts, active.core.syncSummary)
                 }
+                if (session !== active) return@launch
                 calendarJob?.cancel()
                 periods = CalendarPeriods(agenda)
                 mutableState.update { it.copy(agenda = agenda, conflicts = conflicts, summary = summary, loading = false) }
@@ -166,13 +183,15 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
 
     fun submitEdit(token: String, sessionKey: String, id: Uuid?, expected: RecordValue?, draft: RecordEdit) {
         val active = session ?: return
-        if (state.value.edit?.saving == true) return
+        if (state.value.edit?.saving == true || state.value.connectionState == ConnectionState.Switching) return
         val attempt = EditAttempt(token, draft)
         mutableState.update { it.copy(edit = attempt) }
         viewModelScope.launch {
             val completed = try {
-                val result = if (sessionKey != state.value.sessionKey) EditResult.SessionChanged else
-                    withContext(Dispatchers.IO) { active.core.saveEdited(id, expected, draft) }
+                val result = writes.withLock {
+                    if (active !== session || sessionKey != state.value.sessionKey) EditResult.SessionChanged
+                    else withContext(Dispatchers.IO) { active.core.saveEdited(id, expected, draft) }
+                }
                 attempt.copy(result = result)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -218,15 +237,65 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         check(resolveConflict(conflict, resolution) == ConflictResolutionResult.Resolved)
     }
 
+    private fun connectionState(next: ConnectionState) {
+        mutableState.update { it.copy(connectionState = next) }
+    }
+
+    fun cancelConnection() {
+        if (state.value.connectionState == ConnectionState.Switching) return
+        permissionCandidate = null
+        connectionJob?.cancel()
+        connectionState(ConnectionState.Idle())
+    }
+
+    private fun needsPermission(connection: Connection) = Build.VERSION.SDK_INT >= 37 && connection.usesLocalNetwork &&
+        getApplication<Application>().checkSelfPermission(LOCAL_NETWORK_PERMISSION) != PackageManager.PERMISSION_GRANTED
+
     fun connect(connection: Connection) {
-        if (connectionJob?.isActive == true) return
+        if (state.value.connectionState !is ConnectionState.Idle) return
+        if (needsPermission(connection)) {
+            permissionCandidate = connection
+            mutableState.update { it.copy(requestLocalNetworkPermission = true, connectionState = ConnectionState.Verifying) }
+            return
+        }
+        verifyAndSwitch(connection, null)
+    }
+
+    fun confirmConnection(preview: SwitchPreview) {
+        if ((state.value.connectionState as? ConnectionState.Confirm)?.preview !== preview) return
+        verifyAndSwitch(preview.target.connection, preview)
+    }
+
+    private fun verifyAndSwitch(connection: Connection, confirmed: SwitchPreview?) {
+        val active = session ?: return
+        connectionState(ConnectionState.Verifying)
         connectionJob = viewModelScope.launch {
             try {
-                syncJob?.cancelAndJoin()
-                val next = withContext(Dispatchers.IO) { repository.connect(connection) }
-                open(next, promptForPermission = true)
+                val verified = confirmed?.target ?: withContext(Dispatchers.IO) { repository.verify(connection) }
+                // The probe cannot upload. Drain the old session before computing the final warning.
+                syncJob?.join()
+                writes.withLock {
+                    check(session === active)
+                    val preview = withContext(Dispatchers.IO) { active.preview(verified) }
+                    if (preview != null && preview != confirmed) {
+                        connectionState(ConnectionState.Confirm(preview))
+                        return@withLock
+                    }
+                    connectionState(ConnectionState.Switching)
+                    val next = withContext(Dispatchers.IO) { repository.apply(verified) }
+                    open(next)
+                    connectionState(ConnectionState.Connected)
+                }
             } catch (error: Exception) {
-                displayError(error, "无法保存同步设置")
+                if (error is CancellationException) throw error
+                val message = when (error) {
+                    is HttpStatusException -> if (error.status == 401 || error.status == 403) "认证失败，请检查访问令牌"
+                        else "服务器返回 HTTP ${error.status}"
+                    is WorkspaceMismatch -> "数据空间与本地记录不符，已停止切换"
+                    is SocketTimeoutException -> "连接服务器超时，请重试"
+                    else -> "无法验证或保存连接，请检查服务器与本地存储"
+                }
+                connectionState(ConnectionState.Idle(message))
             }
         }
     }
@@ -238,15 +307,19 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun onLocalNetworkPermissionResult(granted: Boolean) {
-        if (granted) synchronize(promptForPermission = false)
+        val candidate = permissionCandidate
+        permissionCandidate = null
+        if (candidate != null) {
+            if (granted) verifyAndSwitch(candidate, null)
+            else connectionState(ConnectionState.Idle("连接局域网服务器需要允许「本地网络」权限"))
+        } else if (granted) synchronize(promptForPermission = false)
     }
 
     private fun synchronize(promptForPermission: Boolean) {
         val active = session ?: return
         val connection = active.connection ?: return
-        if (syncJob?.isActive == true) return
-        if (Build.VERSION.SDK_INT >= 37 && connection.usesLocalNetwork &&
-            getApplication<Application>().checkSelfPermission(LOCAL_NETWORK_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+        if (syncJob?.isActive == true || state.value.connectionState !is ConnectionState.Idle || state.value.workspaceMismatch) return
+        if (needsPermission(connection)) {
             Log.w(SYNC_LOG, "Local network permission required")
             mutableState.update { it.copy(
                 syncError = "连接局域网服务器需要允许「本地网络」权限",
@@ -259,14 +332,14 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
             try {
                 withContext(Dispatchers.IO) {
                     val transport = AndroidSyncTransport(connection)
-                    active.core.synchronize(transport.workspace().workspaceId, transport)
+                    active.core.synchronize(checkNotNull(active.workspaceId), transport)
                 }
                 mutableState.update { it.copy(lastSyncAt = Clock.System.now()) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 Log.w(SYNC_LOG, "Sync failed: ${error.javaClass.simpleName}")
                 val message = when (error) {
-                    is top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch -> "服务器数据空间已变化，已暂停同步，请重新验证连接"
+                    is WorkspaceMismatch -> "服务器数据空间已变化，已暂停同步，请重新验证连接"
                     is HttpStatusException -> if (error.status == 401 || error.status == 403) {
                         "认证失败，请检查访问令牌"
                     } else "服务器返回 HTTP ${error.status}"
@@ -276,7 +349,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
                     is SSLException -> "HTTPS 连接失败，请检查服务器证书"
                     else -> "同步失败，将保留本地更改"
                 }
-                mutableState.update { it.copy(syncError = message) }
+                mutableState.update { it.copy(syncError = message, workspaceMismatch = error is WorkspaceMismatch) }
             } finally {
                 if (session === active) {
                     mutableState.update { it.copy(syncing = false) }
@@ -298,8 +371,10 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         calendarJob?.cancel()
         periods = null
         session = next
-        mutableState.value = AgendaUiState(connection = next.connection, sessionKey = next.connection?.id ?: "local", homeFilters = repository.homeFilters(),
-            calendarSettings = repository.calendarSettings())
+        mutableState.value = AgendaUiState(
+            connection = next.connection, sessionKey = next.workspaceId?.toString() ?: "local",
+            homeFilters = repository.homeFilters(), calendarSettings = repository.calendarSettings(),
+        )
         refresh()
         synchronize(promptForPermission)
     }
@@ -308,13 +383,19 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         val active = session ?: return
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { active.core.update() }
+                writes.withLock {
+                    if (session !== active) return@launch
+                    withContext(Dispatchers.IO) { active.core.update() }
+                }
                 if (session === active) {
                     refresh()
                     if (sync) synchronize()
                 }
             } catch (error: Exception) {
-                displayError(error, message)
+                if (session === active) {
+                    refresh()
+                    displayError(error, message)
+                }
             }
         }
     }

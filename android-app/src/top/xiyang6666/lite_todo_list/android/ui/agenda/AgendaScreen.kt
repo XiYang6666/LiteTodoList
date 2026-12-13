@@ -100,7 +100,7 @@ private fun AgendaTopBar(
                 DropdownMenuItem(text = { Text(if (state.syncing) stringResource(R.string.syncing) else "同步") },
                     enabled = !state.syncing, onClick = {
                         closeMenu()
-                        if (state.connection == null) open("syncSettings") else sync()
+                        if (state.connection == null || state.workspaceMismatch) open("syncSettings") else sync()
                     })
                 if (agenda != null && page == Page.EVENTS) {
                     MenuAction(stringResource(R.string.manage_shared_time), closeMenu) { open("sharedTime") }
@@ -408,10 +408,8 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             actions.setCalendarSettings(it)
             close()
         }
-        "syncSettings" -> SyncSettingsDialog(state.connection, close) {
-            actions.connect(it)
-            close()
-        }
+        "syncSettings" -> SyncSettingsDialog(state.connection, state.connectionState,
+            { actions.cancelConnection(); close() }, actions::connect, actions::confirmConnection, actions::cancelConnection)
         "conflict" -> if (agenda != null) ConflictDialog(state.conflicts, agenda.zone, close, actions::resolve)
     }
 }

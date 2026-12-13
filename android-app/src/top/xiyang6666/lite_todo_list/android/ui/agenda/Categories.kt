@@ -160,7 +160,7 @@ private fun CategoryForm(
     val slider = rememberSliderState(initialHue.toFloat(), trackRange = 0f..359f)
     val hue = slider.value.roundToInt()
     var deleting by rememberSaveable { mutableStateOf(false) }
-    val duplicate = name.trim() != current?.name && categories.values.any { it.name == name.trim() }
+    val duplicate = categories.any { (key, category) -> key != id && category.name == name.trim() }
     if (deleting) {
         DeleteCategoryDialog(checkNotNull(id), actions, { deleting = false }, close)
         return

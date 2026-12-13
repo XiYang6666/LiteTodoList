@@ -73,10 +73,10 @@ internal fun RecordEditor(
         }) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(when (result) {
-            EditResult.Deleted -> "草稿已保留。另存将创建一条新记录。"
-            EditResult.Conflicted -> "草稿已保留。请处理此记录的同步冲突后再保存。"
-            EditResult.SessionChanged -> "不能将原数据空间的修改写入当前空间。"
-            else -> "覆盖保存将替换最新内容。加载最新版本将放弃当前草稿。"
+                    EditResult.Deleted -> "草稿已保留。另存将创建一条新记录。"
+                    EditResult.Conflicted -> "草稿已保留。请处理此记录的同步冲突后再保存。"
+                    EditResult.SessionChanged -> "不能将原数据空间的修改写入当前空间。"
+                    else -> "覆盖保存将替换最新内容。加载最新版本将放弃当前草稿。"
                 })
                 if (result is EditResult.Changed) DifferenceList(original, result.current, checkNotNull(state.agenda).zone,
                     "打开时的版本", "最新版本")

@@ -24,7 +24,7 @@ import kotlin.uuid.Uuid
 internal fun ConflictDialog(
     conflicts: List<SyncConflict>, zone: TimeZone, close: () -> Unit, resolve: (SyncConflict, Boolean) -> Unit,
 ) {
-    val operation = rememberSaveable { conflicts.firstOrNull()?.operationId?.toString().orEmpty() }
+    var operation by rememberSaveable { mutableStateOf(conflicts.firstOrNull()?.operationId?.toString().orEmpty()) }
     val index = conflicts.indexOfFirst { it.operationId.toString() == operation }
     val current = conflicts.getOrNull(index)
     val shown = remember(operation) { current }
@@ -34,7 +34,7 @@ internal fun ConflictDialog(
             confirmButton = { TextButton(close) { Text("关闭") } })
         return
     }
-    var confirming by remember { mutableStateOf<Boolean?>(null) }
+    var confirming by remember(operation) { mutableStateOf<Boolean?>(null) }
     val local = shown.local
     val remote = shown.remote?.value
     val kind = when (local ?: remote) {
@@ -48,23 +48,38 @@ internal fun ConflictDialog(
         is SharedTime -> "共享时间"
         null -> "记录"
     }
+    val name = when (val record = local ?: remote) {
+        is RecordValue.Todo -> record.todo.title
+        is RecordValue.Event -> record.event.title
+        is RecordValue.TodoOccurrence -> "${record.occurrence.todo.title} · ${record.occurrence.id.publishAt}"
+        is RecordValue.TodoTemplateHistory -> record.history.revisions.last { it.template != null }.template?.title
+        is RecordValue.Category -> record.category.name
+        is SharedTime -> record.name
+        else -> null
+    }
     fun choose(keep: Boolean) {
         if (local == null || remote == null) confirming = keep
         else { resolve(shown, keep); close() }
     }
-    AlertDialog(onDismissRequest = close, title = { Text("同步冲突 · ${index + 1} / ${conflicts.size}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(kind, style = MaterialTheme.typography.titleMedium)
-                Text("将采用所选版本的全部内容，另一版本的修改将被放弃。")
-                DifferenceList(local, remote, zone)
-            }
-        }, confirmButton = {
-            Column {
-                TextButton({ choose(true) }) { Text("保留本地版本") }
-                TextButton({ choose(false) }) { Text("采用服务器版本") }
-            }
-        }, dismissButton = { TextButton(close) { Text("稍后处理") } })
+    key(operation) {
+        AlertDialog(onDismissRequest = close, title = { Text("同步冲突 · ${index + 1} / ${conflicts.size}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(listOfNotNull(kind, name).joinToString(" · "), style = MaterialTheme.typography.titleMedium)
+                    if (conflicts.size > 1) Row {
+                        TextButton({ operation = conflicts[index - 1].operationId.toString() }, enabled = index > 0) { Text("上一条") }
+                        TextButton({ operation = conflicts[index + 1].operationId.toString() }, enabled = index < conflicts.lastIndex) { Text("下一条") }
+                    }
+                    Text("将采用所选版本的全部内容，另一版本的修改将被放弃。")
+                    DifferenceList(local, remote, zone)
+                }
+            }, confirmButton = {
+                Column {
+                    TextButton({ choose(true) }) { Text("保留本地版本") }
+                    TextButton({ choose(false) }) { Text("采用服务器版本") }
+                }
+            }, dismissButton = { TextButton(close) { Text("稍后处理") } })
+    }
     confirming?.let { keep ->
         val message = when {
             keep && local == null -> "删除服务器上已修改的$kind？"

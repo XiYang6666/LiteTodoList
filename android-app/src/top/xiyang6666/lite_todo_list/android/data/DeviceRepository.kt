@@ -2,7 +2,6 @@ package top.xiyang6666.lite_todo_list.android.data
 
 import android.content.Context
 import android.system.Os
-import android.util.Log
 import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.android.agenda.HomeFilters
 import top.xiyang6666.lite_todo_list.android.agenda.HomeRange
@@ -23,14 +22,11 @@ import java.net.InetAddress
 import java.net.URI
 import top.xiyang6666.lite_todo_list.core.sync.WorkspaceInfo
 import top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch
-import java.security.MessageDigest
+import kotlin.uuid.Uuid
 import androidx.core.content.edit
 import kotlinx.datetime.DayOfWeek
 
 internal class Connection private constructor(val endpoint: URI, val token: String) {
-    val id: String = MessageDigest.getInstance("SHA-256")
-        .digest("$endpoint\n$token".encodeToByteArray()).toHexString()
-
     val usesLocalNetwork: Boolean
         get() {
             val host = endpoint.host.lowercase().trimEnd('.')
@@ -65,7 +61,7 @@ internal class Connection private constructor(val endpoint: URI, val token: Stri
     }
 }
 
-internal data class DeviceSession(val core: LiteTodoListCore, val connection: Connection?)
+internal data class DeviceSession(val core: LiteTodoListCore, val connection: Connection?, val workspaceId: Uuid?)
 
 internal class DeviceRepository(context: Context) {
     private val preferences = context.getSharedPreferences("calendar-connection", Context.MODE_PRIVATE)
@@ -111,37 +107,18 @@ internal class DeviceRepository(context: Context) {
         }
     }
 
-    fun load(): DeviceSession {
-        val address = preferences.getString("endpoint", null)
-        val token = preferences.getString("token", null)
-        return session(if (address != null && token != null) Connection.parse(address, token) else null)
-    }
-
-    fun connect(connection: Connection): DeviceSession {
-        val editor = preferences.edit().putString("endpoint", connection.endpoint.toString())
-            .putString("token", connection.token)
-        if (!preferences.getBoolean("firstConnectionVerified", false)) editor.putString(
-            "firstConnection",
-            connection.id
-        )
-        if (!editor.commit()) throw IOException("Could not save connection")
-        return session(connection)
-    }
-
-    @Synchronized
-    private fun session(connection: Connection?): DeviceSession {
-        val firstConnection = preferences.getString("firstConnection", null)
-        // Attach the offline workspace once, then isolate cursors and queued edits by connection.
-        val key = if (connection == null || connection.id == firstConnection) "local" else connection.id
-        val store = stores.getOrPut(key) {
-            JsonStateStore(
-                AndroidFileStateStorage(File(dataDirectory, "calendar-$key.json")),
-                ClientState.serializer(),
-                ClientState(),
-            )
+    private val sessions = WorkspaceSessions(AndroidFileStateStorage(File(dataDirectory, "connection.json"))) { key ->
+        stores.getOrPut(key) {
+            JsonStateStore(AndroidFileStateStorage(File(dataDirectory, "calendar-$key.json")),
+                ClientState.serializer(), ClientState())
         }
-        return DeviceSession(LiteTodoListCore(store), connection)
     }
+
+    fun load(): DeviceSession = sessions.load()
+
+    fun verify(connection: Connection) = VerifiedConnection(connection, AndroidSyncTransport(connection).workspace().workspaceId)
+
+    fun apply(verified: VerifiedConnection): DeviceSession = sessions.apply(verified)
 }
 
 private class AndroidFileStateStorage(private val file: File) : TextStateStorage {
