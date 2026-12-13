@@ -86,7 +86,7 @@ class SharedTimeSyncTest {
         a.synchronize(transport)
         b.synchronize(transport)
         assertEquals(id, b.conflicts.single().recordId)
-        b.acceptRemote(id)
+        b.resolveConflict(b.conflicts.single(), ConflictResolution.ACCEPT_REMOTE)
         assertEquals(a.sharedTimes, b.sharedTimes)
         for (invalid in listOf(null, SharedRecurrence("Wrong", Recurrence.Daily))) {
             assertFailsWith<IllegalArgumentException> {

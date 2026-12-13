@@ -32,9 +32,24 @@ data class PendingEdit(
     val todoDeletion: Boolean = false,
 )
 
+@Serializable
 data class SyncConflict(
-    val recordId: Uuid,
-    val local: RecordValue?,
+    val key: String,
+    val queue: List<PendingEdit>,
+    val draft: PendingEdit?,
     val remote: VersionedRecord?,
-    val occurrenceId: TodoOccurrenceId? = null,
-)
+) {
+    val operationId get() = queue.first { it.conflicted }.operation.operationId
+    val recordId get() = queue.first().operation.recordId
+    val local get() = (draft ?: queue.last()).operation.value
+    val occurrenceId: TodoOccurrenceId? get() = (local as? RecordValue.TodoOccurrence)?.occurrence?.id
+}
+
+enum class ConflictResolution { KEEP_LOCAL, ACCEPT_REMOTE }
+enum class ConflictResolutionResult { Resolved, Changed, AlreadyResolved }
+
+internal fun ClientState.conflict(key: String): SyncConflict? {
+    val queue = pending.filter { it.operation.key == key }
+    if (queue.none { it.conflicted }) return null
+    return SyncConflict(key, queue, recordDrafts[key], records[key])
+}

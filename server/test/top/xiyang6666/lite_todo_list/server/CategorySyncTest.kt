@@ -67,7 +67,7 @@ class CategorySyncTest {
         second.synchronize(sync)
         val conflict = second.conflicts.single()
         assertTrue(conflict.local is RecordValue.CategoryOrder)
-        second.keepLocal(conflict.recordId)
+        second.resolveConflict(second.conflicts.single(), ConflictResolution.KEEP_LOCAL)
         second.synchronize(sync)
         first.synchronize(sync)
         assertEquals(ids.drop(1) + ids.first(), first.ids())
@@ -75,7 +75,7 @@ class CategorySyncTest {
         second.reorderCategories(ids.reversed())
         first.synchronize(sync)
         second.synchronize(sync)
-        second.acceptRemote(second.conflicts.single().recordId)
+        second.resolveConflict(second.conflicts.single(), ConflictResolution.ACCEPT_REMOTE)
         assertEquals(ids, second.ids())
     }
 

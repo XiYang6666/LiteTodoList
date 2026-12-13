@@ -39,6 +39,8 @@ import top.xiyang6666.lite_todo_list.core.EditResult
 import top.xiyang6666.lite_todo_list.core.sync.RecordValue
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
+import top.xiyang6666.lite_todo_list.core.sync.ConflictResolution
+import top.xiyang6666.lite_todo_list.core.sync.ConflictResolutionResult
 import top.xiyang6666.lite_todo_list.core.sync.SyncConflict
 import javax.net.ssl.SSLException
 import java.net.ConnectException
@@ -209,13 +211,9 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         this.setTodoStatus(todo, status)
     }
 
-    fun resolve(conflict: SyncConflict, keepLocal: Boolean) = change("处理同步冲突失败", sync = keepLocal) {
-        val instance = conflict.occurrenceId
-        if (keepLocal) {
-            if (instance == null) this.keepLocal(conflict.recordId) else this.keepLocal(instance)
-        } else {
-            if (instance == null) acceptRemote(conflict.recordId) else acceptRemote(instance)
-        }
+    fun resolve(conflict: SyncConflict, keepLocal: Boolean) = change("冲突已变化或已解决，请重新查看", sync = keepLocal) {
+        val resolution = if (keepLocal) ConflictResolution.KEEP_LOCAL else ConflictResolution.ACCEPT_REMOTE
+        check(resolveConflict(conflict, resolution) == ConflictResolutionResult.Resolved)
     }
 
     fun connect(connection: Connection) {

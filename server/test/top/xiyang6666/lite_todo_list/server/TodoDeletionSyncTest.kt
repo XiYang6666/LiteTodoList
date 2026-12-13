@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.server
 
+import top.xiyang6666.lite_todo_list.core.sync.ConflictResolutionResult
+import top.xiyang6666.lite_todo_list.core.sync.ConflictResolution
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
@@ -137,7 +139,7 @@ class TodoDeletionSyncTest {
         assertEquals(RecordValue.Todo(edited), first.conflicts.single().remote?.value)
         first.restoreTodo(id)
         assertEquals(RecordValue.Todo(todo), first.conflicts.single().local)
-        first.acceptRemote(id)
+        first.resolveConflict(first.conflicts.single(), ConflictResolution.ACCEPT_REMOTE)
         assertEquals(edited, first.todoList.single().item)
     }
 
@@ -159,7 +161,7 @@ class TodoDeletionSyncTest {
 
         first.synchronize(transport)
         assertEquals(RecordValue.Todo(todo), first.conflicts.single().local)
-        first.acceptRemote(id)
+        first.resolveConflict(first.conflicts.single(), ConflictResolution.ACCEPT_REMOTE)
         assertEquals(todo, first.deletedTodos.single().todo)
         first.restoreTodo(id)
         first.synchronize(transport)
@@ -209,6 +211,43 @@ class TodoDeletionSyncTest {
         assertEquals(OperationResult.Applied(2), deleted.result)
         assertEquals(2L, deleted.cursor)
         assertEquals(OperationResult.Conflict, send(1, null).result)
+    }
+
+    @Test
+    fun resolutionRequiresTheSnapshotThatWasShownEvenAcrossRestart() {
+        val disk = LocalClient()
+        val local = disk.open()
+        val cloud = LiteTodoListCore()
+        val id = local.saveTodo(todo)
+        local.synchronize(transport)
+        cloud.synchronize(transport)
+        local.saveTodo(todo.copy(title = "Offline"), id)
+        cloud.saveTodo(todo.copy(description = "Cloud"), id)
+        cloud.synchronize(transport)
+        val unrelated = local.saveTodo(todo.copy(title = "Independent"))
+        local.synchronize(transport)
+        val shown = local.conflicts.single()
+        val reopened = disk.open()
+        assertEquals(shown, reopened.conflicts.single())
+        reopened.saveTodo(todo.copy(title = "New draft"), id)
+        assertEquals(ConflictResolutionResult.Changed, reopened.resolveConflict(shown, ConflictResolution.ACCEPT_REMOTE))
+        val refreshed = reopened.conflicts.single()
+        cloud.saveTodo(todo.copy(description = "Cloud again"), id)
+        cloud.synchronize(transport)
+        assertTrue(cloud.todoList.any { it.meta.id == unrelated })
+        reopened.synchronize(transport)
+        assertEquals(ConflictResolutionResult.Changed, reopened.resolveConflict(refreshed, ConflictResolution.KEEP_LOCAL))
+        val latest = reopened.conflicts.single()
+        assertEquals(ConflictResolutionResult.Resolved, reopened.resolveConflict(latest, ConflictResolution.KEEP_LOCAL))
+        assertEquals(ConflictResolutionResult.AlreadyResolved, reopened.resolveConflict(latest, ConflictResolution.ACCEPT_REMOTE))
+        reopened.synchronize { request ->
+            val op = checkNotNull(request.operation)
+            assertTrue(op.operationId != latest.operationId)
+            assertEquals(latest.remote?.version, op.baseVersion)
+            transport.exchange(request)
+        }
+        cloud.synchronize(transport)
+        assertEquals("New draft", cloud.todoList.single { it.meta.id == id }.item.title)
     }
 
     private class LocalClient : TextStateStorage {

@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.server
 
+import top.xiyang6666.lite_todo_list.core.sync.ConflictResolution
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -152,7 +153,7 @@ class ScheduleQueueSyncTest {
             local.revisions.map { it.template?.title })
 
         clock.moveTo(5)
-        first.keepLocal(id)
+        first.resolveConflict(first.conflicts.single(), ConflictResolution.KEEP_LOCAL)
         val upload = uploadsFrom(first).single()
         val history = (upload.value as RecordValue.TodoTemplateHistory).history
         assertEquals(remote.revisions, history.revisions.take(2))

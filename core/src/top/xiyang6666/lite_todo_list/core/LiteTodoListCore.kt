@@ -221,16 +221,7 @@ class LiteTodoListCore(
     val conflicts: List<SyncConflict>
         get() {
             val state = store.read()
-            return state.pending.filter { it.conflicted }.map { edit ->
-                val operation = edit.operation
-                val local = state.value(operation.key)
-                SyncConflict(
-                    operation.recordId,
-                    local,
-                    state.records[operation.key],
-                    (local as? RecordValue.TodoOccurrence)?.occurrence?.id
-                )
-            }
+            return state.pending.filter { it.conflicted }.map { it.operation.key }.distinct().mapNotNull(state::conflict)
         }
 
     fun publishedManualTodos(): List<Item<Todo>> {
@@ -387,14 +378,6 @@ class LiteTodoListCore(
         }
     }
 
-    fun acceptRemote(recordId: Uuid) = resolve(recordId.toString(), keepLocal = false)
-
-    fun acceptRemote(id: TodoOccurrenceId) = resolve(id.recordKey(), keepLocal = false)
-
-    fun keepLocal(recordId: Uuid) = resolve(recordId.toString(), keepLocal = true)
-
-    fun keepLocal(id: TodoOccurrenceId) = resolve(id.recordKey(), keepLocal = true)
-
     /** Uploads pending edits and pulls changes. A failed exchange leaves the operation available for retry. */
     fun synchronize(transport: SyncTransport) {
         @Suppress("DestructuringDeclaration")
@@ -437,17 +420,23 @@ class LiteTodoListCore(
     }
 
     @Suppress("DestructuringDeclaration")
-    private fun resolve(key: String, keepLocal: Boolean) {
+    fun resolveConflict(expected: SyncConflict, resolution: ConflictResolution): ConflictResolutionResult {
+        val key = expected.key
+        var result = ConflictResolutionResult.AlreadyResolved
         store.update { state ->
             val migrated = state.migrateRecordDrafts()
-            val conflict = migrated.pending.firstOrNull { it.conflicted && it.operation.key == key }
-                ?: error("There is no conflict for this record")
+            val conflict = migrated.conflict(key) ?: return@update state
+            if (conflict != expected || conflict.queue.any { it.submitted && !it.conflicted }) {
+                result = ConflictResolutionResult.Changed
+                return@update state
+            }
+            result = ConflictResolutionResult.Resolved
             val cleared = migrated.copy(
                 pending = migrated.pending.filterNot { it.operation.key == key },
                 recordDrafts = migrated.recordDrafts - key,
             )
-            if (!keepLocal) return@update cleared.removeRestoredTodos()
-            val id = conflict.operation.recordId
+            if (resolution == ConflictResolution.ACCEPT_REMOTE) return@update cleared.removeRestoredTodos()
+            val id = conflict.recordId
             val local = migrated.value(key)
             val remote = migrated.records[key]?.value
             val value = if (local is RecordValue.TodoTemplateHistory && remote is RecordValue.TodoTemplateHistory) {
@@ -457,6 +446,7 @@ class LiteTodoListCore(
                 else cleared.enqueue(id, value)
             resolved.removeRestoredTodos()
         }
+        return result
     }
 
     private fun items(state: ClientState = store.read()): List<Item<RecordValue>> {
