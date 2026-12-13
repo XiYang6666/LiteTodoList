@@ -63,6 +63,63 @@ class LiteTodoListCore(
             .map(categories::getValue)
     }
 
+    /** Compare the rendered snapshot with the effective local value in the same write transaction. */
+    fun saveEdited(id: Uuid?, expected: RecordValue?, edit: RecordEdit): EditResult {
+        require((id == null) == (expected == null))
+        val target = id ?: Uuid.random()
+        val key = target.toString()
+        var result: EditResult = EditResult.Saved(target)
+        store.update { state ->
+            val current = state.value(key)
+            val baseline = if (edit is RecordEdit.Task && current is RecordValue.Todo && expected is RecordValue.Todo)
+                RecordValue.Todo(expected.todo.copy(status = current.todo.status)) else expected
+            when {
+                state.pending.any { it.conflicted && it.operation.key == key } -> result = EditResult.Conflicted
+                current == null && id != null -> result = EditResult.Deleted
+                current != null && current != baseline -> result = EditResult.Changed(current)
+                else -> return@update state.applyEdit(target, current, edit)
+            }
+            state
+        }
+        return result
+    }
+
+    private fun ClientState.applyEdit(id: Uuid, current: RecordValue?, edit: RecordEdit): ClientState {
+        val category = when (edit) {
+            is RecordEdit.Task -> edit.todo.categoryId
+            is RecordEdit.Schedule -> edit.event.categoryId
+            is RecordEdit.Template -> edit.template.categoryId
+            else -> null
+        }
+        require(category == null || value(category.toString()) is RecordValue.Category) { "分类已被删除，请重新选择" }
+        return when (edit) {
+            is RecordEdit.Task -> {
+                val status = (current as? RecordValue.Todo)?.todo?.status ?: TodoStatus.INCOMPLETE
+                save(id, RecordValue.Todo(edit.todo.copy(status = status)))
+            }
+            is RecordEdit.Schedule -> {
+                val resolver = EventResolver(items(this).mapNotNull { item ->
+                    (item.item as? SharedTime)?.let { item.meta.id to it }
+                }.toMap())
+                require(edit.event.rules.all { resolver.resolve(it) != null }) { "共享时间已失效，请重新选择" }
+                save(id, RecordValue.Event(edit.event))
+            }
+            is RecordEdit.Template -> reviseTemplate(id, edit.template)
+            is RecordEdit.Category -> {
+                require(current == null || current is RecordValue.Category)
+                val created = current?.category?.createdAt ?: clock.now()
+                saveCategory(id, Category(edit.name.trim(), edit.hue, created))
+            }
+            is RecordEdit.Time -> save(id, edit.time)
+        }
+    }
+
+    private fun ClientState.checkTarget(id: Uuid, expected: RecordValue?) {
+        val key = id.toString()
+        require(expected == null || value(key) == expected) { "记录已变化，请重新确认" }
+        require(pending.none { it.conflicted && it.operation.key == key }) { "请先处理同步冲突" }
+    }
+
     fun createCategory(name: String, hue: Int): Uuid {
         val id = Uuid.random()
         store.update { it.saveCategory(id, Category(name.trim(), hue, clock.now())) }
@@ -84,16 +141,19 @@ class LiteTodoListCore(
         return save(id, RecordValue.Category(category))
     }
 
-    fun deleteCategory(id: Uuid) {
+    fun deleteCategory(id: Uuid, expected: RecordValue? = null) {
         store.update { state ->
+            if (expected != null) state.checkTarget(id, expected)
             require(state.value(id.toString()) is RecordValue.Category)
             state.stageRecord(id, null)
         }
     }
 
-    fun reorderCategories(categoryIds: List<Uuid>) {
+    fun reorderCategories(categoryIds: List<Uuid>, expected: List<Uuid>? = null) {
         store.update { state ->
+            state.checkTarget(CATEGORY_ORDER_ID, null)
             val current = state.categories().map { it.meta.id }
+            require(expected == null || current == expected) { "分类已变化，请重新排序" }
             require(categoryIds.size == current.size && categoryIds.toSet() == current.toSet())
             if (categoryIds == current) state
             else state.stageRecord(CATEGORY_ORDER_ID, RecordValue.CategoryOrder(categoryIds.toList()))
@@ -117,8 +177,9 @@ class LiteTodoListCore(
         return id
     }
 
-    fun archiveSharedTime(id: Uuid, archived: Boolean) {
+    fun archiveSharedTime(id: Uuid, archived: Boolean, expected: RecordValue? = null) {
         store.update { state ->
+            if (expected != null) state.checkTarget(id, expected)
             val current = state.value(id.toString()) as? SharedTime ?: error("Unknown shared time")
             state.save(id, when (current) {
                 is SharedDateRange -> current.copy(archived = archived)
@@ -254,24 +315,22 @@ class LiteTodoListCore(
     ): Uuid = saveTodoTemplate(TodoTemplate(title, description, rules, zone.id, deadlineRule))
 
     fun saveTodoTemplate(template: TodoTemplate, id: Uuid = Uuid.random()): Uuid {
-        store.update { state ->
-            val existing = state.value(id.toString()) as? RecordValue.TodoTemplateHistory
-            val now = clock.now()
-            val history = existing?.history?.revise(template, now) ?: TodoTemplateHistory(
-                listOf(
-                    TodoTemplateRevision(
-                        now,
-                        template
-                    )
-                )
-            )
-            state.save(id, RecordValue.TodoTemplateHistory(history))
-        }
+        store.update { it.reviseTemplate(id, template) }
         return id
     }
 
-    fun stopTodoTemplate(id: Uuid) {
+    private fun ClientState.reviseTemplate(id: Uuid, template: TodoTemplate): ClientState {
+        val existing = value(id.toString()) as? RecordValue.TodoTemplateHistory
+        val now = clock.now()
+        val history = existing?.history?.revise(template, now) ?: TodoTemplateHistory(
+            listOf(TodoTemplateRevision(now, template))
+        )
+        return save(id, RecordValue.TodoTemplateHistory(history))
+    }
+
+    fun stopTodoTemplate(id: Uuid, expected: RecordValue? = null) {
         store.update { state ->
+            if (expected != null) state.checkTarget(id, expected)
             val template = state.value(id.toString()) as? RecordValue.TodoTemplateHistory ?: error("Unknown todo template")
             state.stopTemplate(id, template.history)
         }
@@ -302,9 +361,10 @@ class LiteTodoListCore(
         return id
     }
 
-    fun delete(id: Uuid) {
+    fun delete(id: Uuid, expected: RecordValue? = null) {
         require(id != SETTINGS_ID && id != CATEGORY_ORDER_ID)
         store.update { state ->
+            if (expected != null) state.checkTarget(id, expected)
             when (val value = state.value(id.toString())) {
                 null -> state
                 is RecordValue.Todo -> {
