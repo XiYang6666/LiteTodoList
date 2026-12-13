@@ -34,6 +34,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 class AgendaTest {
+    private val workspaceId = kotlin.uuid.Uuid.random()
     @Test
     fun endOfDayDependsOnTheDisplayZoneAndCalendarBoundary() {
         val ny = TimeZone.of("America/New_York")
@@ -130,19 +131,19 @@ class AgendaTest {
         val restarted = open()
         assertEquals(TodoStatus.COMPLETED, restarted.agenda(HomeFilters(), CalendarSelection(), now, zone).todos.single().status)
         val changes = mutableListOf<VersionedRecord>()
-        restarted.synchronize { request ->
+        restarted.synchronize(workspaceId) { request ->
             val operation = checkNotNull(request.operation)
             val version = changes.size.toLong() + 1
             assertEquals(id, operation.recordId)
             assertEquals(changes.lastOrNull()?.version, operation.baseVersion)
             changes += VersionedRecord(operation.recordId, version, now, operation.value)
             val records = request.cursor?.let { changes.drop(it.toInt()) } ?: listOf(changes.last())
-            SyncResponse(version, records, OperationResult.Applied(version))
+            SyncResponse(workspaceId, version, records, OperationResult.Applied(version))
         }
 
         val other = LiteTodoListCore(clock = clock)
         assertEquals(1, changes.size)
-        other.synchronize { SyncResponse(changes.size.toLong(), listOf(changes.last())) }
+        other.synchronize(workspaceId) { SyncResponse(workspaceId, changes.size.toLong(), listOf(changes.last())) }
         assertEquals(TodoStatus.COMPLETED, other.agenda(HomeFilters(), CalendarSelection(), now, zone).todos.single().status)
         assertTrue((changes.last().value as RecordValue.Todo).todo.isPublishedAt(now))
     }

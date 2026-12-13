@@ -15,12 +15,15 @@ import top.xiyang6666.lite_todo_list.core.sync.VersionedRecord
 import top.xiyang6666.lite_todo_list.core.sync.buildCalendarSnapshot
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
+import top.xiyang6666.lite_todo_list.core.sync.WorkspaceInfo
+import top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch
 
 @Serializable
 data class ServerState(val accounts: Map<String, AccountState> = emptyMap())
 
 @Serializable
 data class AccountState(
+    val workspaceId: Uuid,
     val records: Map<String, VersionedRecord> = emptyMap(),
     val changes: List<VersionedRecord> = emptyList(),
     val receipts: Map<Uuid, OperationReceipt> = emptyMap(),
@@ -35,19 +38,32 @@ class SyncServer(
 ) {
     fun calendarSnapshot(accountId: String, dates: LocalDateRange, zone: TimeZone? = null): CalendarSnapshot {
         require(accountId.isNotBlank())
-        val account = store.read().accounts[accountId] ?: AccountState()
-        return buildCalendarSnapshot(account.records.values, dates, zone, clock.now())
+        val records = store.read().accounts[accountId]?.records.orEmpty()
+        return buildCalendarSnapshot(records.values, dates, zone, clock.now())
     }
+
+    fun workspace(accountId: String): WorkspaceInfo {
+        require(accountId.isNotBlank())
+        val state = store.update { current ->
+            if (accountId in current.accounts) current else current.copy(
+                accounts = current.accounts + (accountId to AccountState(Uuid.random()))
+            )
+        }
+        return WorkspaceInfo(state.accounts.getValue(accountId).workspaceId)
+    }
+
+    private fun ServerState.account(accountId: String, request: SyncRequest): AccountState =
+        accounts[accountId]?.takeIf { it.workspaceId == request.workspaceId } ?: throw WorkspaceMismatch()
 
     fun exchange(accountId: String, request: SyncRequest): SyncResponse {
         require(accountId.isNotBlank())
         val cursor = request.cursor
         val operation = request.operation
         val account = if (operation == null) {
-            store.read().accounts[accountId] ?: AccountState()
+            store.read().account(accountId, request)
         } else {
             store.update { state ->
-                val current = state.accounts[accountId] ?: AccountState()
+                val current = state.account(accountId, request)
                 validateCursor(cursor, current)
                 state.copy(accounts = state.accounts + (accountId to apply(current, operation)))
             }.accounts.getValue(accountId)
@@ -56,7 +72,7 @@ class SyncServer(
         validateCursor(cursor, account)
         val records = if (cursor == null) account.records.values.toList()
                       else account.changes.drop(cursor.toInt())
-        return SyncResponse(account.changes.size.toLong(), records, operation?.let {
+        return SyncResponse(account.workspaceId, account.changes.size.toLong(), records, operation?.let {
             account.receipts.getValue(it.operationId).result
         })
     }

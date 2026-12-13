@@ -16,6 +16,7 @@ import kotlin.uuid.Uuid
 class SharedTimeSyncTest {
     private val store = MemoryStateStore(ServerState())
     private val server = SyncServer(store)
+    private val workspaceId = server.workspace("user").workspaceId
     private val transport = SyncTransport { server.exchange("user", it) }
     private val day = LocalDate(2026, 12, 14)
     private val end = LocalDate(2026, 12, 16)
@@ -42,16 +43,16 @@ class SharedTimeSyncTest {
         assertEquals(2, core.linkedEvents(slot).size)
         assertEquals(4, core.calendarSnapshot(dates).events.size)
         val restored = LiteTodoListCore(MemoryStateStore(Json.decodeFromString<ClientState>(Json.encodeToString(local.read()))))
-        restored.synchronize(transport)
+        restored.synchronize(workspaceId, transport)
         val second = LiteTodoListCore()
-        second.synchronize(transport)
+        second.synchronize(workspaceId, transport)
         assertEquals(core.sharedTimes, second.sharedTimes)
         val literal = EventResolver(second.sharedTimes).resolve(rule)!!.literal()
         second.saveEvent(event.copy(rules = listOf(literal)), detached)
         second.saveSharedTime(SharedDateRange("Term", dates), range)
         second.archiveSharedTime(slot, true)
-        second.synchronize(transport)
-        restored.synchronize(transport)
+        second.synchronize(workspaceId, transport)
+        restored.synchronize(workspaceId, transport)
         assertEquals(1, restored.linkedEvents(range).size)
         assertEquals(6, restored.calendarSnapshot(dates).events.size)
         val restarted = SyncServer(MemoryStateStore(Json.decodeFromString<ServerState>(Json.encodeToString(store.read()))))
@@ -79,18 +80,18 @@ class SharedTimeSyncTest {
         val a = LiteTodoListCore()
         val b = LiteTodoListCore()
         val id = a.saveSharedTime(SharedDateRange("Term", dates))
-        a.synchronize(transport)
-        b.synchronize(transport)
+        a.synchronize(workspaceId, transport)
+        b.synchronize(workspaceId, transport)
         a.saveSharedTime(SharedDateRange("First", day..day), id)
         b.saveSharedTime(SharedDateRange("Second", end..end), id)
-        a.synchronize(transport)
-        b.synchronize(transport)
+        a.synchronize(workspaceId, transport)
+        b.synchronize(workspaceId, transport)
         assertEquals(id, b.conflicts.single().recordId)
         b.resolveConflict(b.conflicts.single(), ConflictResolution.ACCEPT_REMOTE)
         assertEquals(a.sharedTimes, b.sharedTimes)
         for (invalid in listOf(null, SharedRecurrence("Wrong", Recurrence.Daily))) {
             assertFailsWith<IllegalArgumentException> {
-                transport.exchange(SyncRequest(null, SyncOperation(Uuid.random(), id, 2L, invalid)))
+                transport.exchange(SyncRequest(workspaceId, null, SyncOperation(Uuid.random(), id, 2L, invalid)))
             }
         }
     }

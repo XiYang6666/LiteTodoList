@@ -21,6 +21,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URI
+import top.xiyang6666.lite_todo_list.core.sync.WorkspaceInfo
+import top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch
 import java.security.MessageDigest
 import androidx.core.content.edit
 import kotlinx.datetime.DayOfWeek
@@ -126,17 +128,6 @@ internal class DeviceRepository(context: Context) {
         return session(connection)
     }
 
-    fun verifyFirstConnection(connection: Connection, transport: SyncTransport) {
-        if (preferences.getBoolean("firstConnectionVerified", false) ||
-            preferences.getString("firstConnection", null) != connection.id
-        ) return
-        // Confirm the account before uploading edits made in the unbound workspace.
-        transport.exchange(SyncRequest(cursor = null))
-        if (!preferences.edit().putBoolean("firstConnectionVerified", true).commit()) {
-            throw IOException("Could not save verified connection")
-        }
-    }
-
     @Synchronized
     private fun session(connection: Connection?): DeviceSession {
         val firstConnection = preferences.getString("firstConnection", null)
@@ -180,25 +171,31 @@ private class AndroidFileStateStorage(private val file: File) : TextStateStorage
 internal class HttpStatusException(val status: Int) : IOException("Sync failed with HTTP $status")
 
 internal class AndroidSyncTransport(private val settings: Connection) : SyncTransport {
-    override fun exchange(request: SyncRequest): SyncResponse {
-        val endpoint = settings.endpoint
-        Log.d(SYNC_LOG, "Connecting to ${endpoint.scheme}://${endpoint.rawAuthority}")
-        val connection = settings.endpoint.toURL().openConnection() as HttpURLConnection
+    fun workspace(): WorkspaceInfo = Json.decodeFromString(send("/workspace", null))
+
+    override fun exchange(request: SyncRequest): SyncResponse =
+        Json.decodeFromString(send("", Json.encodeToString(request).encodeToByteArray()))
+
+    private fun send(path: String, body: ByteArray?): String {
+        val endpoint = URI(settings.endpoint.toString() + path)
+        val connection = endpoint.toURL().openConnection() as HttpURLConnection
         try {
-            val body = Json.encodeToString(request).encodeToByteArray()
-            connection.requestMethod = "POST"
+            connection.requestMethod = if (body == null) "GET" else "POST"
+            connection.useCaches = false
             connection.connectTimeout = 5_000
             connection.readTimeout = 10_000
             connection.instanceFollowRedirects = false
-            connection.doOutput = true
-            connection.setFixedLengthStreamingMode(body.size)
-            connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("Authorization", "Bearer ${settings.token}")
-            connection.outputStream.use { it.write(body) }
+            if (body != null) {
+                connection.doOutput = true
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body) }
+            }
             val status = connection.responseCode
-            Log.i(SYNC_LOG, "POST /sync/v1 -> HTTP $status")
+            if (status == 409) throw WorkspaceMismatch()
             if (status != 200) throw HttpStatusException(status)
-            return connection.inputStream.bufferedReader().use { Json.decodeFromString(it.readText()) }
+            return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {
             connection.disconnect()
         }

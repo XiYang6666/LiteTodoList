@@ -15,6 +15,7 @@ import kotlin.uuid.Uuid
 
 class CategorySyncTest {
     private val server = SyncServer(MemoryStateStore(ServerState()))
+    private val workspaceId = server.workspace("user").workspaceId
     private val sync = SyncTransport { server.exchange("user", it) }
     private val first = LiteTodoListCore()
     private val second = LiteTodoListCore()
@@ -34,47 +35,47 @@ class CategorySyncTest {
         val restored = LiteTodoListCore(MemoryStateStore(Json.decodeFromString<ClientState>(Json.encodeToString(store.read()))))
         assertEquals(listOf(b, c, a), restored.ids())
         assertFailsWith<IllegalStateException> {
-            restored.synchronize {
+            restored.synchronize(workspaceId) {
                 val response = sync.exchange(it)
                 if (it.operation?.value is RecordValue.CategoryOrder) error("lost reply")
                 response
             }
         }
-        restored.synchronize(sync)
-        second.synchronize(sync)
+        restored.synchronize(workspaceId, sync)
+        second.synchronize(workspaceId, sync)
         assertEquals(listOf("Work", "C", "A"), second.categoryList.map { it.item.name })
         assertEquals(210, second.categoryList.first().item.hue)
-        assertEquals(4L, sync.exchange(SyncRequest(null)).cursor)
-        assertTrue(server.exchange("other", SyncRequest(null)).records.isEmpty())
+        assertEquals(4L, sync.exchange(SyncRequest(workspaceId, null)).cursor)
+        assertTrue(server.exchange("other", SyncRequest(server.workspace("other").workspaceId, null)).records.isEmpty())
     }
 
     @Test
     fun separateOrderAndContentEditsMergeAndConflictingOrdersCanBeResolved() {
         repeat(3) { first.createCategory("Group $it", it) }
-        first.synchronize(sync)
-        second.synchronize(sync)
+        first.synchronize(workspaceId, sync)
+        second.synchronize(workspaceId, sync)
         val ids = first.ids()
         first.reorderCategories(ids.reversed())
         second.updateCategory(ids.first(), "Changed", 359)
-        first.synchronize(sync)
-        second.synchronize(sync)
-        first.synchronize(sync)
+        first.synchronize(workspaceId, sync)
+        second.synchronize(workspaceId, sync)
+        first.synchronize(workspaceId, sync)
         assertEquals(first.categoryList, second.categoryList)
         assertEquals(ids.reversed(), second.ids())
         first.reorderCategories(ids)
         second.reorderCategories(ids.drop(1) + ids.first())
-        first.synchronize(sync)
-        second.synchronize(sync)
+        first.synchronize(workspaceId, sync)
+        second.synchronize(workspaceId, sync)
         val conflict = second.conflicts.single()
         assertTrue(conflict.local is RecordValue.CategoryOrder)
         second.resolveConflict(second.conflicts.single(), ConflictResolution.KEEP_LOCAL)
-        second.synchronize(sync)
-        first.synchronize(sync)
+        second.synchronize(workspaceId, sync)
+        first.synchronize(workspaceId, sync)
         assertEquals(ids.drop(1) + ids.first(), first.ids())
         first.reorderCategories(ids)
         second.reorderCategories(ids.reversed())
-        first.synchronize(sync)
-        second.synchronize(sync)
+        first.synchronize(workspaceId, sync)
+        second.synchronize(workspaceId, sync)
         second.resolveConflict(second.conflicts.single(), ConflictResolution.ACCEPT_REMOTE)
         assertEquals(ids, second.ids())
     }
@@ -83,16 +84,16 @@ class CategorySyncTest {
     fun concurrentNewCategoriesSurviveStaleOrderAndDeletion() {
         first.createCategory("A", 10)
         first.createCategory("B", 20)
-        first.synchronize(sync)
-        second.synchronize(sync)
+        first.synchronize(workspaceId, sync)
+        second.synchronize(workspaceId, sync)
         val order = first.ids().reversed()
         first.reorderCategories(order)
         val c = first.createCategory("Same", 30)
         val d = second.createCategory("Same", 40)
         second.deleteCategory(order.first())
-        second.synchronize(sync)
-        first.synchronize(sync)
-        second.synchronize(sync)
+        second.synchronize(workspaceId, sync)
+        first.synchronize(workspaceId, sync)
+        second.synchronize(workspaceId, sync)
         assertEquals(first.ids(), second.ids())
         assertEquals(order.last(), first.ids().first())
         assertEquals(setOf(c, d), first.ids().drop(1).toSet())
@@ -112,16 +113,16 @@ class CategorySyncTest {
         client.saveEvent(Event("Meeting", "", listOf(EventRule(dates, EventDaySchedule.AllDay, Recurrence.Daily)), categoryId = a))
         now += 1.days
         client.saveTodoTemplate(template.copy(categoryId = b), id)
-        client.synchronize(sync)
-        second.synchronize(sync)
+        client.synchronize(workspaceId, sync)
+        second.synchronize(workspaceId, sync)
         val before = server.calendarSnapshot("user", dates)
         assertEquals(listOf(b, a), before.categories.map { it.id })
         assertEquals(listOf(a, b), before.todos.map { it.categoryId })
         assertTrue(before.events.size == 2 && before.events.all { it.categoryId == a })
         client.deleteCategory(a)
-        client.synchronize(sync)
+        client.synchronize(workspaceId, sync)
         second.saveTodo(Todo("Offline", "", now + 2.hours, TodoStatus.INCOMPLETE, categoryId = a))
-        second.synchronize(sync)
+        second.synchronize(workspaceId, sync)
         val after = server.calendarSnapshot("user", dates)
         assertEquals(listOf(null, null, b), after.todos.map { it.categoryId })
         assertTrue(after.events.size == 2 && after.events.all { it.categoryId == null })
@@ -139,8 +140,8 @@ class CategorySyncTest {
         assertFailsWith<IllegalArgumentException> { SyncOperation(Uuid.random(), id, null, RecordValue.CategoryOrder(listOf(id))) }
         val other = first.createCategory("other", 12)
         first.reorderCategories(first.ids().reversed())
-        first.synchronize(sync)
-        val order = sync.exchange(SyncRequest(null)).records.single { it.value is RecordValue.CategoryOrder }
+        first.synchronize(workspaceId, sync)
+        val order = sync.exchange(SyncRequest(workspaceId, null)).records.single { it.value is RecordValue.CategoryOrder }
         assertFailsWith<IllegalArgumentException> { first.delete(order.id) }
         assertFailsWith<IllegalArgumentException> { SyncOperation(Uuid.random(), order.id, order.version, null) }
         assertFailsWith<IllegalArgumentException> { RecordValue.CategoryOrder(listOf(other, other)) }

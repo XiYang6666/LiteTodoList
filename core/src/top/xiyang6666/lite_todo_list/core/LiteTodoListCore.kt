@@ -381,13 +381,16 @@ class LiteTodoListCore(
     }
 
     /** Uploads pending edits and pulls changes. A failed exchange leaves the operation available for retry. */
-    fun synchronize(transport: SyncTransport) {
+    fun synchronize(workspaceId: Uuid, transport: SyncTransport) {
         @Suppress("DestructuringDeclaration")
         val initial = store.read()
         repeat((initial.pending.size + initial.recordDrafts.size).coerceAtLeast(1)) {
-            val prepared = store.update { it.prepareUpload() }
+            val prepared = store.update {
+                if (it.workspaceId != null && it.workspaceId != workspaceId) throw WorkspaceMismatch()
+                it.copy(workspaceId = workspaceId).prepareUpload()
+            }
             val operation = prepared.pending.getOrNull(prepared.nextUploadIndex())?.operation
-            val response = transport.exchange(SyncRequest(prepared.cursor, operation))
+            val response = transport.exchange(SyncRequest(workspaceId, prepared.cursor, operation))
             val state = store.update { it.applyResponse(operation, response) }
             if (operation == null || (state.nextUploadIndex() < 0 && state.nextRecordDraft() == null)) return
         }
@@ -592,6 +595,7 @@ class LiteTodoListCore(
     }
 
     private fun ClientState.applyResponse(operation: SyncOperation?, response: SyncResponse): ClientState {
+        if (response.workspaceId != workspaceId) throw WorkspaceMismatch()
         require(response.cursor >= (cursor ?: 0))
         val edits = pending.toMutableList()
         var drafts = recordDrafts

@@ -31,6 +31,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
+import top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch
 
 internal const val SYNC_PATH = "/sync/v1"
 internal const val SNAPSHOT_PATH = "/calendar/v1/snapshot"
@@ -57,6 +58,11 @@ fun Application.calendarServer(
 
     routing {
         authenticate {
+            get("$SYNC_PATH/workspace") {
+                val account = checkNotNull(call.principal<UserIdPrincipal>()).name
+                call.response.header(HttpHeaders.CacheControl, "no-store")
+                call.respond(withContext(Dispatchers.IO) { server.workspace(account) })
+            }
             route(SYNC_PATH) {
                 install(RequestBodyLimit) { bodyLimit { MAX_SYNC_BODY_BYTES } }
                 post {
@@ -64,6 +70,8 @@ fun Application.calendarServer(
                     val response = try {
                         val request = Json.decodeFromString<SyncRequest>(call.receiveText())
                         withContext(Dispatchers.IO) { server.exchange(account, request) }
+                    } catch (_: WorkspaceMismatch) {
+                        return@post call.respond(HttpStatusCode.Conflict)
                     } catch (_: IllegalArgumentException) {
                         return@post call.respond(HttpStatusCode.BadRequest)
                     }

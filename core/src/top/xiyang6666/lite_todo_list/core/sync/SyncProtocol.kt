@@ -71,10 +71,16 @@ data class SyncOperation(
 }
 
 @Serializable
-data class SyncRequest(val cursor: Long?, val operation: SyncOperation? = null)
+data class WorkspaceInfo(val workspaceId: Uuid)
+
+class WorkspaceMismatch : IllegalStateException("Data workspace changed")
+
+@Serializable
+data class SyncRequest(val workspaceId: Uuid, val cursor: Long?, val operation: SyncOperation? = null)
 
 @Serializable
 data class SyncResponse(
+    val workspaceId: Uuid,
     val cursor: Long,
     val records: List<VersionedRecord>,
     val result: OperationResult? = null,

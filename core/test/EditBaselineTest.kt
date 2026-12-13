@@ -66,4 +66,19 @@ class EditBaselineTest {
         core.saveTodo(todo)
         assertEquals(LocalSyncSummary(1, 1, true), core.syncSummary)
     }
+
+    @Test
+    fun mismatchedResponseKeepsSubmittedOperationAndBlocksAnotherWorkspace() {
+        val first = kotlin.uuid.Uuid.random()
+        val second = kotlin.uuid.Uuid.random()
+        core.saveTodo(todo)
+        assertFailsWith<WorkspaceMismatch> {
+            core.synchronize(first) { SyncResponse(second, 1, emptyList(), OperationResult.Applied(1)) }
+        }
+        val submitted = store.read()
+        assertNull(submitted.cursor)
+        assertTrue(submitted.pending.single().submitted)
+        assertFailsWith<WorkspaceMismatch> { core.synchronize(second) { error("Unexpected upload") } }
+        assertEquals(submitted, store.read())
+    }
 }

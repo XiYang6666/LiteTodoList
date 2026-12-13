@@ -259,14 +259,14 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
             try {
                 withContext(Dispatchers.IO) {
                     val transport = AndroidSyncTransport(connection)
-                    repository.verifyFirstConnection(connection, transport)
-                    active.core.synchronize(transport)
+                    active.core.synchronize(transport.workspace().workspaceId, transport)
                 }
                 mutableState.update { it.copy(lastSyncAt = Clock.System.now()) }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 Log.w(SYNC_LOG, "Sync failed: ${error.javaClass.simpleName}")
                 val message = when (error) {
+                    is top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch -> "服务器数据空间已变化，已暂停同步，请重新验证连接"
                     is HttpStatusException -> if (error.status == 401 || error.status == 403) {
                         "认证失败，请检查访问令牌"
                     } else "服务器返回 HTTP ${error.status}"

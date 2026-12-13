@@ -9,6 +9,7 @@ import kotlin.uuid.Uuid
 
 @Serializable
 data class ClientState(
+    val workspaceId: Uuid? = null,
     val cursor: Long? = null,
     val records: Map<String, VersionedRecord> = emptyMap(),
     val pending: List<PendingEdit> = emptyList(),

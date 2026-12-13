@@ -39,6 +39,7 @@ import top.xiyang6666.lite_todo_list.core.sync.RecordValue
 import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
 import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
+import top.xiyang6666.lite_todo_list.core.sync.WorkspaceInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -47,11 +48,69 @@ import kotlin.uuid.Uuid
 
 class CalendarServerTest {
     @Test
+    fun concurrentFirstProbesPersistOneIdentityEvenWithoutRecords() {
+        val directory = java.nio.file.Files.createTempDirectory("workspace-identity")
+        val file = directory.resolve("state.json")
+        fun open() = SyncServer(top.xiyang6666.lite_todo_list.core.sync.JsonStateStore(
+            AtomicFileStateStorage(file), ServerState.serializer(), ServerState()))
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val server = open()
+            val probes = List(8) { pool.submit<WorkspaceInfo> { server.workspace("empty") } }
+            val identities = probes.map { it.get() }.distinct()
+            assertEquals(identities.single(), open().workspace("empty"))
+        } finally {
+            pool.shutdownNow()
+            java.nio.file.Files.deleteIfExists(file)
+            java.nio.file.Files.deleteIfExists(directory)
+        }
+    }
+
+    @Test
+    fun workspaceRequiresAuthenticationAndRejectsCrossAccountOperations() = testApplication {
+        val store = MemoryStateStore(ServerState())
+        val server = SyncServer(store)
+        application {
+            calendarServer(server) { when (it) {
+                "first", "renewed" -> "A"
+                "other" -> "B"
+                else -> null
+            } }
+        }
+        val path = "$SYNC_PATH/workspace"
+        assertEquals(HttpStatusCode.Unauthorized, client.get(path).status)
+        assertTrue(store.read().accounts.isEmpty())
+        suspend fun probe(token: String): WorkspaceInfo {
+            val response = client.get(path) { bearerAuth(token) }
+            assertEquals("no-store", response.headers[HttpHeaders.CacheControl])
+            return Json.decodeFromString(response.bodyAsText())
+        }
+        val first = probe("first")
+        assertEquals(first, probe("renewed"))
+        assertEquals(first, SyncServer(store).workspace("A"))
+        assertTrue(first != probe("other"))
+        val before = store.read()
+        val operation = SyncOperation(Uuid.random(), Uuid.random(), null, null)
+        for (op in listOf(null, operation)) {
+            val response = client.post(SYNC_PATH) {
+                bearerAuth("other")
+                contentType(ContentType.Application.Json)
+                setBody(Json.encodeToString(SyncRequest(first.workspaceId, 999, op)))
+            }
+            assertEquals(HttpStatusCode.Conflict, response.status)
+        }
+        assertEquals(before, store.read())
+    }
+
+    @Test
     @Suppress("DestructuringDeclaration")
     fun syncsCalendarDeadlinesAndFindsThemInADayEndSnapshot() = testApplication {
         application {
             calendarServer(SyncServer(MemoryStateStore(ServerState())), maxSnapshotDays = 1) { "account" }
         }
+        val workspaceId = Json.decodeFromString<WorkspaceInfo>(
+            client.get("$SYNC_PATH/workspace") { bearerAuth("token") }.bodyAsText()
+        ).workspaceId
         val id = Uuid.random()
         val publication = LocalDate(2026, 12, 7)
         val publishAt = Instant.parse("2026-12-07T09:00:00Z")
@@ -62,7 +121,7 @@ class CalendarServerTest {
         val history = TodoTemplateHistory(listOf(TodoTemplateRevision(Instant.parse("2026-12-01T00:00:00Z"), template)))
 
         suspend fun sync(value: RecordValue): SyncResponse {
-            val request = SyncRequest(null, SyncOperation(Uuid.random(), id, null, value))
+            val request = SyncRequest(workspaceId, null, SyncOperation(Uuid.random(), id, null, value))
             val response = client.post(SYNC_PATH) {
                 bearerAuth("token")
                 contentType(ContentType.Application.Json)
@@ -106,6 +165,9 @@ class CalendarServerTest {
                 }
             }
         }
+        val workspaceId = Json.decodeFromString<WorkspaceInfo>(
+            client.get("$SYNC_PATH/workspace") { bearerAuth("token-a") }.bodyAsText()
+        ).workspaceId
         val todo = Todo("Publish report", "", Instant.parse("2026-12-15T10:00:00Z"), TodoStatus.INCOMPLETE)
         val operation = SyncOperation(Uuid.random(), Uuid.random(), null, RecordValue.Todo(todo))
 
@@ -119,15 +181,15 @@ class CalendarServerTest {
             return Json.decodeFromString(response.bodyAsText())
         }
 
-        val original = sync(SyncRequest(null, operation))
+        val original = sync(SyncRequest(workspaceId, null, operation))
         assertEquals(OperationResult.Applied(1), original.result)
         assertEquals(1L, original.cursor)
-        val retry = sync(SyncRequest(original.cursor, operation))
+        val retry = sync(SyncRequest(workspaceId, original.cursor, operation))
         assertEquals(original.result, retry.result)
         assertEquals(original.cursor, retry.cursor)
         assertTrue(retry.records.isEmpty())
         val conflicting = operation.copy(operationId = Uuid.random(), value = RecordValue.Todo(todo.copy(title = "Other")))
-        assertEquals(OperationResult.Conflict, sync(SyncRequest(original.cursor, conflicting)).result)
+        assertEquals(OperationResult.Conflict, sync(SyncRequest(workspaceId, original.cursor, conflicting)).result)
 
         val eventDate = LocalDate(2026, 12, 7)
         val recurrence = Recurrence(conditionGroups = listOf(
@@ -140,7 +202,7 @@ class CalendarServerTest {
         ))
         val eventId = Uuid.random()
         val eventValue = RecordValue.Event(event)
-        val eventSync = sync(SyncRequest(original.cursor, SyncOperation(Uuid.random(), eventId, null, eventValue)))
+        val eventSync = sync(SyncRequest(workspaceId, original.cursor, SyncOperation(Uuid.random(), eventId, null, eventValue)))
         assertEquals(OperationResult.Applied(1), eventSync.result)
         assertEquals(eventValue, eventSync.records.single().value)
 

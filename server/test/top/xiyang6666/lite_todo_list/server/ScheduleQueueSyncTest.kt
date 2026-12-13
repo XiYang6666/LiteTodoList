@@ -29,6 +29,7 @@ import kotlin.time.Instant
 
 class ScheduleQueueSyncTest {
     private val server = SyncServer(MemoryStateStore(ServerState()))
+    private val workspaceId = server.workspace("account").workspaceId
     private val transport = SyncTransport { server.exchange("account", it) }
     private val dates = LocalDate(2026, 12, 1)..LocalDate(2026, 12, 31)
     private val event = Event("Training", "", listOf(EventRule(dates, EventDaySchedule.AllDay, Recurrence.Daily)))
@@ -54,7 +55,7 @@ class ScheduleQueueSyncTest {
         assertTrue(uploadsFrom(client).isEmpty())
         client.delete(id)
         assertNull(uploadsFrom(client).single().value)
-        assertEquals(2L, transport.exchange(SyncRequest(null)).cursor)
+        assertEquals(2L, transport.exchange(SyncRequest(workspaceId, null)).cursor)
     }
 
     @Test
@@ -63,7 +64,7 @@ class ScheduleQueueSyncTest {
         val id = client.saveEvent(event)
         lateinit var submitted: SyncOperation
         assertFailsWith<IllegalStateException> {
-            client.synchronize { request ->
+            client.synchronize(workspaceId) { request ->
                 submitted = checkNotNull(request.operation)
                 transport.exchange(request)
                 error("Lost event upload receipt")
@@ -97,7 +98,7 @@ class ScheduleQueueSyncTest {
         val history = (upload.value as RecordValue.TodoTemplateHistory).history
         assertEquals(listOf(template, later, template, null), history.revisions.map { it.template })
         val other = LiteTodoListCore(clock = clock)
-        other.synchronize(transport)
+        other.synchronize(workspaceId, transport)
         assertTrue(other.todoTemplates.isEmpty())
         assertEquals(listOf(
             Instant.parse("2026-12-01T09:00:00Z"),
@@ -112,7 +113,7 @@ class ScheduleQueueSyncTest {
         val clock = TestClock(1)
         val client = LiteTodoListCore(clock = clock)
         val id = client.saveTodoTemplate(template)
-        client.synchronize(transport)
+        client.synchronize(workspaceId, transport)
 
         clock.moveTo(2)
         val later = template.copy(rules = listOf(publication.copy(times = setOf(LocalTime(10, 0)))))
@@ -124,7 +125,7 @@ class ScheduleQueueSyncTest {
         assertEquals(1L, upload.baseVersion)
         val history = (upload.value as RecordValue.TodoTemplateHistory).history
         assertEquals(listOf(template, later, template), history.revisions.map { it.template })
-        assertEquals(2L, transport.exchange(SyncRequest(null)).cursor)
+        assertEquals(2L, transport.exchange(SyncRequest(workspaceId, null)).cursor)
     }
 
     @Test
@@ -134,17 +135,17 @@ class ScheduleQueueSyncTest {
         val first = LiteTodoListCore(clock = clock)
         val other = LiteTodoListCore(clock = clock)
         val id = first.saveTodoTemplate(template)
-        first.synchronize(transport)
-        other.synchronize(transport)
+        first.synchronize(workspaceId, transport)
+        other.synchronize(workspaceId, transport)
 
         clock.moveTo(2)
         first.saveTodoTemplate(template.copy(title = "First local revision"), id)
         clock.moveTo(3)
         other.saveTodoTemplate(template.copy(title = "Remote revision"), id)
-        other.synchronize(transport)
+        other.synchronize(workspaceId, transport)
         clock.moveTo(4)
         first.saveTodoTemplate(template.copy(title = "Second local revision"), id)
-        first.synchronize(transport)
+        first.synchronize(workspaceId, transport)
 
         val conflict = first.conflicts.single()
         val remote = (conflict.remote?.value as RecordValue.TodoTemplateHistory).history
@@ -165,7 +166,7 @@ class ScheduleQueueSyncTest {
 
     private fun uploadsFrom(client: LiteTodoListCore): List<SyncOperation> {
         val uploads = mutableListOf<SyncOperation>()
-        client.synchronize { request ->
+        client.synchronize(workspaceId) { request ->
             request.operation?.let(uploads::add)
             transport.exchange(request)
         }
