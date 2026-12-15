@@ -1,41 +1,32 @@
 # LiteTodoList
 
-LiteTodoList 是一款可离线使用的 Android 日程应用，支持待办、重复模板、事件、分类和日历。可选用自托管的 Ktor 服务端同步多台设备的数据。
+可离线使用的 Android 日程应用，支持待办、重复模板、事件、分类和日历，可选自托管 Ktor 服务端在多设备间同步。
 
-> [!WARNING]
-> 项目包含大量未经审查的 AI 生成代码。首版发布前，数据格式和同步协议可能变更，旧数据不会自动迁移。升级前请备份数据，并同步更新客户端和服务端。
+> [!TIP]
+> AI Slop 警告
+> 
+> 本项目大部分代码使用[溜溜梅](https://zh.wikipedia.org/wiki/%E5%A4%A7%E5%9E%8B%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B)生成.
 
-## 运行 Android 客户端
+## 快速开始
 
-连接 Android 设备或启动模拟器后，在仓库根目录运行以下 PowerShell 命令。macOS 和 Linux 将 `.\kotlin.bat` 替换为 `bash ./kotlin`。
+以下命令在仓库根目录的 PowerShell 中执行，macOS 和 Linux 将 `.\kotlin.bat` 替换为 `bash ./kotlin`。
 
 ```powershell
+# 运行 Android 客户端（需连接设备或启动模拟器）
 .\kotlin.bat run -m android-app
-```
 
-## 可选同步服务
-
-本地开发时，在另一个 PowerShell 窗口生成并查看临时令牌，然后启动服务端。
-
-```powershell
-$env:LITE_TODO_TOKEN = [guid]::NewGuid().ToString()
-$env:LITE_TODO_TOKEN
+# 启动同步服务（另开窗口）
+$env:LITE_TODO_TOKEN = [guid]::NewGuid().ToString(); $env:LITE_TODO_TOKEN
 .\kotlin.bat run -m server
 ```
 
-服务端默认监听 `127.0.0.1:8080`，数据保存在 `.local/server-state.json`。在客户端「同步设置」中填写服务器地址和上述令牌，点击「同步」即可上传已有的离线编辑。同一台电脑上的 Android 模拟器使用 `http://10.0.2.2:8080`。
+服务端默认监听 `127.0.0.1:8080`，数据存于 `.local/server-state.json`。在客户端「同步设置」中填写服务器地址和令牌即可同步，模拟器访问本机使用 `http://10.0.2.2:8080`。
 
-### Docker 部署
+## Docker 部署
 
-在仓库根目录的 `.env` 中设置 `LITE_TODO_TOKEN`，重启时沿用同一令牌。
+在 `.env` 中设置 `LITE_TODO_TOKEN` 后执行 `docker compose up -d --build`。默认只绑定 `127.0.0.1:8080`，数据存于 `server-data` 卷，远程访问建议经 HTTPS 反向代理。
 
-```sh
-docker compose up -d --build
-```
-
-默认仅开放本机端口 `127.0.0.1:8080`，数据保存在 `server-data` 命名卷中。远程访问建议使用 HTTPS 反向代理。
-
-## 构建与测试
+## 测试
 
 ```powershell
 .\kotlin.bat test -p jvm
