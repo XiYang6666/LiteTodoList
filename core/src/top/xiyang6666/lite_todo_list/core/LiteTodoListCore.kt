@@ -5,6 +5,7 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
+import top.xiyang6666.lite_todo_list.core.editing.*
 import top.xiyang6666.lite_todo_list.core.model.Category
 import top.xiyang6666.lite_todo_list.core.model.DeadlineResolution
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
@@ -13,13 +14,11 @@ import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.model.Metadata
 import top.xiyang6666.lite_todo_list.core.model.Todo
-import top.xiyang6666.lite_todo_list.core.model.TodoOccurrence
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
-import top.xiyang6666.lite_todo_list.core.model.TodoTemplateRevision
 import top.xiyang6666.lite_todo_list.core.query.*
 import top.xiyang6666.lite_todo_list.core.record.*
 import top.xiyang6666.lite_todo_list.core.sync.*
@@ -43,101 +42,32 @@ class LiteTodoListCore(
     fun saveEdited(id: Uuid?, expected: RecordValue?, edit: RecordEdit): EditResult {
         require((id == null) == (expected == null))
         val target = id ?: Uuid.random()
-        val key = target.toString()
         var result: EditResult = EditResult.Saved(target)
         store.update { state ->
-            val current = state.visibleValue(key)
-            val baseline = if (edit is RecordEdit.Task && current is RecordValue.Todo && expected is RecordValue.Todo)
-                RecordValue.Todo(expected.todo.copy(status = current.todo.status)) else expected
-            when {
-                state.pending.any { it.conflicted && it.operation.key == key } -> result = EditResult.Conflicted
-                current == null && id != null -> result = EditResult.Deleted
-                current != null && current != baseline -> result = EditResult.Changed(current)
-                else -> return@update state.applyEdit(target, current, edit)
-            }
-            state
+            val current = state.visibleValue(target.toString())
+            val failure = state.checkEdit(target, current, expected, edit)
+            result = failure ?: EditResult.Saved(target)
+            if (failure == null) state.applyEdit(target, current, edit, clock) else state
         }
         return result
     }
 
-    private fun ClientState.applyEdit(id: Uuid, current: RecordValue?, edit: RecordEdit): ClientState {
-        val category = when (edit) {
-            is RecordEdit.Task -> edit.todo.categoryId
-            is RecordEdit.Schedule -> edit.event.categoryId
-            is RecordEdit.Template -> edit.template.categoryId
-            else -> null
-        }
-        require(category == null || visibleValue(category.toString()) is RecordValue.Category) { "分类已被删除，请重新选择" }
-        return when (edit) {
-            is RecordEdit.Task -> {
-                val status = (current as? RecordValue.Todo)?.todo?.status ?: TodoStatus.INCOMPLETE
-                save(id, RecordValue.Todo(edit.todo.copy(status = status)))
-            }
-            is RecordEdit.Schedule -> {
-                val resolver = EventResolver(sharedTimes())
-                // Existing exceptions may be inactive while their shared slot is unavailable.
-                val previous = (current as? RecordValue.Event)?.event?.additions.orEmpty()
-                require(edit.event.rules.all { resolver.resolve(it) != null } &&
-                    edit.event.additions.all { patch ->
-                        patch in previous || patch.slot == null || resolver.slot(patch.slot) != null
-                    }
-                ) { "共享时间已失效，请重新选择" }
-                save(id, RecordValue.Event(edit.event))
-            }
-            is RecordEdit.Template -> reviseTemplate(id, edit.template)
-            is RecordEdit.Category -> {
-                require(current == null || current is RecordValue.Category)
-                val created = current?.category?.createdAt ?: clock.now()
-                saveCategory(id, Category(edit.name.trim(), edit.hue, created))
-            }
-            is RecordEdit.Time -> save(id, edit.time)
-        }
-    }
-
-    private fun ClientState.checkTarget(id: Uuid, expected: RecordValue?) {
-        val key = id.toString()
-        require(expected == null || visibleValue(key) == expected) { "记录已变化，请重新确认" }
-        require(pending.none { it.conflicted && it.operation.key == key }) { "请先处理同步冲突" }
-    }
-
     fun createCategory(name: String, hue: Int): Uuid {
         val id = Uuid.random()
-        store.update { it.saveCategory(id, Category(name.trim(), hue, clock.now())) }
+        store.update { it.saveCategory(id, Category(name.trim(), hue, clock.now()), clock) }
         return id
     }
 
     fun updateCategory(id: Uuid, name: String, hue: Int) {
-        store.update { state ->
-            val current = state.visibleValue(id.toString()) as? RecordValue.Category ?: error("Unknown category")
-            state.saveCategory(id, current.category.copy(name = name.trim(), hue = hue))
-        }
-    }
-
-    private fun ClientState.saveCategory(id: Uuid, category: Category): ClientState {
-        val previous = visibleValue(id.toString()) as? RecordValue.Category
-        if (previous?.category?.name != category.name) {
-            require(categories().none { it.item.name == category.name }) { "分类名称已存在" }
-        }
-        return save(id, RecordValue.Category(category))
+        store.update { it.updateCategory(id, name, hue, clock) }
     }
 
     fun deleteCategory(id: Uuid, expected: RecordValue? = null) {
-        store.update { state ->
-            if (expected != null) state.checkTarget(id, expected)
-            require(state.visibleValue(id.toString()) is RecordValue.Category)
-            state.stageRecord(id, null, clock)
-        }
+        store.update { it.deleteCategory(id, expected, clock) }
     }
 
     fun reorderCategories(categoryIds: List<Uuid>, expected: List<Uuid>? = null) {
-        store.update { state ->
-            state.checkTarget(CATEGORY_ORDER_ID, null)
-            val current = state.categories().map { it.meta.id }
-            require(expected == null || current == expected) { "分类已变化，请重新排序" }
-            require(categoryIds.size == current.size && categoryIds.toSet() == current.toSet())
-            if (categoryIds == current) state
-            else state.stageRecord(CATEGORY_ORDER_ID, RecordValue.CategoryOrder(categoryIds.toList()), clock)
-        }
+        store.update { it.reorderCategories(categoryIds, expected, clock) }
     }
 
     val todoList: List<Item<Todo>>
@@ -149,20 +79,12 @@ class LiteTodoListCore(
     fun linkedEvents(id: Uuid) = eventList.filter { it.item.references(id) }
 
     fun saveSharedTime(time: SharedTime, id: Uuid = Uuid.random()): Uuid {
-        store.update { it.save(id, time) }
+        store.update { it.save(id, time, clock) }
         return id
     }
 
     fun archiveSharedTime(id: Uuid, archived: Boolean, expected: RecordValue? = null) {
-        store.update { state ->
-            if (expected != null) state.checkTarget(id, expected)
-            val current = state.visibleValue(id.toString()) as? SharedTime ?: error("Unknown shared time")
-            state.save(id, when (current) {
-                is SharedDateRange -> current.copy(archived = archived)
-                is SharedRecurrence -> current.copy(archived = archived)
-                is SharedTimeSlot -> current.copy(archived = archived)
-            })
-        }
+        store.update { it.archiveSharedTime(id, archived, expected, clock) }
     }
 
     val eventList: List<Item<Event>>
@@ -224,16 +146,12 @@ class LiteTodoListCore(
     }
 
     fun saveTodo(todo: Todo, id: Uuid = Uuid.random()): Uuid {
-        store.update { it.save(id, RecordValue.Todo(todo)) }
+        store.update { it.save(id, RecordValue.Todo(todo), clock) }
         return id
     }
 
     fun setTodoStatus(id: Uuid, status: TodoStatus) {
-        store.update { state ->
-            val todo = (state.visibleValue(id.toString()) as? RecordValue.Todo)?.todo ?: error("Unknown todo")
-            require(todo.isPublishedAt(clock.now())) { "The todo has not been published" }
-            state.stageRecord(id, RecordValue.Todo(todo.copy(status = status)), clock)
-        }
+        store.update { it.setTodoStatus(id, status, clock) }
     }
 
     fun createTodoTemplate(
@@ -245,59 +163,26 @@ class LiteTodoListCore(
     ): Uuid = saveTodoTemplate(TodoTemplate(title, description, rules, zone.id, deadlineRule))
 
     fun saveTodoTemplate(template: TodoTemplate, id: Uuid = Uuid.random()): Uuid {
-        store.update { it.reviseTemplate(id, template) }
+        store.update { it.reviseTemplate(id, template, clock) }
         return id
     }
 
-    private fun ClientState.reviseTemplate(id: Uuid, input: TodoTemplate): ClientState {
-        val resolver = SharedTimeResolver(sharedTimes())
-        val template = requireNotNull(resolver.snapshot(input)) { "共享时间已失效，请重新选择" }
-        val existing = visibleValue(id.toString()) as? RecordValue.TodoTemplateHistory
-        val now = clock.now()
-        val history = existing?.history?.revise(template, now) ?: TodoTemplateHistory(
-            listOf(TodoTemplateRevision(now, template))
-        )
-        return save(id, RecordValue.TodoTemplateHistory(history))
-    }
-
     /** Creates an independent todo without consuming or changing scheduled publications. */
-    fun publishTodoNow(id: Uuid, expected: TodoTemplateHistory): DeadlineResolution {
-        val template = requireNotNull(expected.current) { "待办模板已停用" }
-        val now = clock.now()
-        val due = template.deadlineAt(now)
-        if (due is DeadlineResolution.Resolved) {
-            val todo = template.publishedTodo(now, due)
+    fun publishTodoNow(id: Uuid, expected: TodoTemplateHistory): DeadlineResolution =
+        expected.publishNow(clock.now()) { todo ->
             val todoId = Uuid.random()
             store.update { state ->
                 state.checkTarget(id, RecordValue.TodoTemplateHistory(expected))
-                state.applyEdit(todoId, null, RecordEdit.Task(todo))
+                state.applyEdit(todoId, null, RecordEdit.Task(todo), clock)
             }
         }
-        return due
-    }
 
     fun stopTodoTemplate(id: Uuid, expected: RecordValue? = null) {
-        store.update { state ->
-            if (expected != null) state.checkTarget(id, expected)
-            val template = state.visibleValue(id.toString()) as? RecordValue.TodoTemplateHistory ?: error("Unknown todo template")
-            state.stopTemplate(id, template.history)
-        }
+        store.update { it.stopTodoTemplate(id, expected, clock) }
     }
 
     fun setTodoStatus(id: TodoOccurrenceId, status: TodoStatus) {
-        store.update { state ->
-            require(id.publishAt <= clock.now()) { "The todo occurrence has not been published" }
-            val existing = (state.visibleValue(id.recordKey()) as? RecordValue.TodoOccurrence)?.occurrence
-            val template = state.visibleValue(id.templateId.toString()) as? RecordValue.TodoTemplateHistory
-            val generated = template?.history?.occurrence(id)
-            val occurrence = existing ?: generated ?: error("Unknown todo occurrence")
-            state.enqueue(
-                id.templateId,
-                RecordValue.TodoOccurrence(occurrence.copy(todo = occurrence.todo.copy(status = status))),
-                clock,
-                generated?.let { RecordValue.TodoOccurrence(it) },
-            )
-        }
+        store.update { it.setTodoStatus(id, status, clock) }
     }
 
     fun createEvent(title: String, description: String, rules: List<EventRule>, zone: TimeZone? = null): Uuid {
@@ -306,34 +191,16 @@ class LiteTodoListCore(
     }
 
     fun saveEvent(event: Event, id: Uuid = Uuid.random()): Uuid {
-        store.update { it.save(id, RecordValue.Event(event)) }
+        store.update { it.save(id, RecordValue.Event(event), clock) }
         return id
     }
 
     fun delete(id: Uuid, expected: RecordValue? = null) {
-        require(id != SETTINGS_ID && id != CATEGORY_ORDER_ID)
-        store.update { state ->
-            if (expected != null) state.checkTarget(id, expected)
-            when (val value = state.visibleValue(id.toString())) {
-                null -> state
-                is RecordValue.Todo -> {
-                    val deleted = DeletedTodo(id, value.todo, clock.now())
-                    state.copy(deletedTodos = state.deletedTodos + (id to deleted))
-                        .stageRecord(id, null, clock)
-                }
-                is SharedTime -> throw IllegalArgumentException("Archive shared times instead")
-                is RecordValue.TodoTemplateHistory -> state.stopTemplate(id, value.history)
-                else -> state.stageRecord(id, null, clock)
-            }
-        }
+        store.update { it.deleteRecord(id, expected, clock) }
     }
 
     fun restoreTodo(id: Uuid) {
-        store.update { state ->
-            val deleted = state.deletedTodos[id] ?: return@update state
-            if (state.visibleValue(id.toString()) != null) return@update state
-            state.stageRecord(id, RecordValue.Todo(deleted.todo), clock).removeRestoredTodos()
-        }
+        store.update { it.restoreTodo(id, clock) }
     }
 
     /** Uploads pending edits and pulls changes. A failed exchange leaves the operation available for retry. */
@@ -348,15 +215,5 @@ class LiteTodoListCore(
             change.state
         }
         return result
-    }
-
-    private fun ClientState.stopTemplate(id: Uuid, history: TodoTemplateHistory): ClientState =
-        if (history.current == null) this else stageRecord(id, RecordValue.TodoTemplateHistory(history.revise(null, clock.now())), clock)
-
-    private fun ClientState.save(id: Uuid, value: RecordValue): ClientState {
-        require(id != SETTINGS_ID && id != CATEGORY_ORDER_ID)
-        val current = visibleValue(id.toString())
-        require(current == null || current::class == value::class) { "A record cannot change its type" }
-        return stageRecord(id, value, clock)
     }
 }
