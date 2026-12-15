@@ -120,7 +120,6 @@ internal fun LiteTodoListCore.agenda(
     val todos = (todoList.map { (item, meta) -> item.asCalendarTodo(meta.id.toString()) } +
             publishedTodoOccurrences(now).map {
                 it.todo.asCalendarTodo("${it.id.templateId}/${it.id.publishAt}")
-                    .copy(deadlineAtEndOfDay = it.deadlineAtEndOfDay)
             })
         .sortedWith(compareBy({ it.deadline }, { it.id }))
     val remaining = todos.filter {
@@ -195,7 +194,7 @@ internal fun CalendarTodo.isOverdueAt(now: Instant): Boolean =
     status == TodoStatus.INCOMPLETE && isPublishedAt(now) && deadline <= now
 
 internal fun Todo.asCalendarTodo(id: String): CalendarTodo =
-    CalendarTodo(id, title, deadline, status, publishAt, description, categoryId = categoryId)
+    CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay, categoryId)
 
 internal fun CalendarTodo.isPublishedAt(now: Instant): Boolean = publishAt?.let { it <= now } ?: true
 

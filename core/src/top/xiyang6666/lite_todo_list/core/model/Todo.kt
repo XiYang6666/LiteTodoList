@@ -12,6 +12,7 @@ data class Todo(
     val status: TodoStatus,
     val publishAt: Instant? = null,
     val categoryId: Uuid? = null,
+    val deadlineAtEndOfDay: Boolean = false,
 ) {
     init {
         require(publishAt == null || publishAt < deadline) { "Publication must precede the deadline" }

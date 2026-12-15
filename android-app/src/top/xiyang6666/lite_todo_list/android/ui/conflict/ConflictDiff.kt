@@ -20,6 +20,7 @@ private fun RecordValue?.fields(): Map<String, Any?> = buildMap {
         put("描述", todo.description)
         put("发布时间", todo.publishAt)
         put("截止时间", todo.deadline)
+        put("按当天结束计算", todo.deadlineAtEndOfDay)
         put("分类", todo.categoryId)
         put("状态", todo.status)
     }
@@ -31,7 +32,6 @@ private fun RecordValue?.fields(): Map<String, Any?> = buildMap {
             task(todo)
             put("待办模板 ID", id.templateId.toString())
             put("发布日期", date)
-            put("按当天结束计算", deadlineAtEndOfDay)
         }
         is RecordValue.Category -> with(record.category) {
             put("名称", name)

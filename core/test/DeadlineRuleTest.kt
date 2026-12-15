@@ -11,6 +11,7 @@ import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -125,7 +126,7 @@ class DeadlineRuleTest {
         val results = client.publishedTodoOccurrences(range)
         assertEquals(listOf("2026-12-07T09:00:00Z", "2026-12-10T16:00:00Z"),
             results.map { it.todo.deadline.toString() })
-        assertEquals(listOf(false, true), results.map { it.deadlineAtEndOfDay })
+        assertEquals(listOf(false, true), results.map { it.todo.deadlineAtEndOfDay })
     }
 
     @Test
@@ -146,6 +147,34 @@ class DeadlineRuleTest {
         val next = template.upcomingDeadlines(previews[2].publishAt, limit = 5)
         assertEquals(Instant.parse("2027-12-07T09:00:00Z"), next.single().publishAt)
         assertTrue(template.upcomingDeadlines(next.single().publishAt, limit = 5).isEmpty())
+    }
+
+    @Test
+    fun automaticPublicationStartsAtTheExactCreationInstantAndManualPublicationIsIndependent() {
+        val client = LiteTodoListCore(clock = object : Clock { override fun now() = publishAt })
+        val range = LocalDate(2026, 12, 6)..publishDate
+        val rule = TodoPublicationRule(range, Recurrence.Daily, setOf(LocalTime(8, 0), LocalTime(9, 0), LocalTime(10, 0)))
+        client.createTodoTemplate("报告", "每日", listOf(rule), DeadlineRule.Elapsed(2.hours), shanghai)
+        val entry = client.todoTemplateHistories.single()
+        client.publishTodoNow(entry.meta.id, entry.item)
+        assertEquals(publishAt + 2.hours, client.todoList.single().item.deadline)
+        assertEquals(listOf(publishAt), client.publishedTodoOccurrences(range).map { it.id.publishAt })
+        assertEquals(listOf(publishAt + 1.hours), client.scheduledTodoOccurrences(range).map { it.id.publishAt })
+        assertEquals(entry, client.todoTemplateHistories.single())
+    }
+
+    @Test
+    fun rejectsExpiredDeadlineStoppedAndStaleTemplatesWithoutCreatingTodos() {
+        val client = LiteTodoListCore(clock = object : Clock { override fun now() = publishAt + 1.hours })
+        val id = client.createTodoTemplate("报告", "", listOf(publication), DeadlineRule.AfterDays(0, LocalTime(9, 30)), shanghai)
+        val history = client.todoTemplateHistories.single().item
+        assertEquals(DeadlineResolution.Failure.NOT_AFTER_PUBLICATION, client.publishTodoNow(id, history))
+        client.saveTodoTemplate(history.current!!.copy(deadlineRule = DeadlineRule.Elapsed(2.hours)), id)
+        val active = client.todoTemplateHistories.single().item
+        client.stopTodoTemplate(id)
+        assertFailsWith<IllegalArgumentException> { client.publishTodoNow(id, active) }
+        assertFailsWith<IllegalArgumentException> { client.publishTodoNow(id, client.todoTemplateHistories.single().item) }
+        assertTrue(client.todoList.isEmpty())
     }
 
     private fun assertDeadline(rule: DeadlineRule, instant: String, endsDay: Boolean = true) {

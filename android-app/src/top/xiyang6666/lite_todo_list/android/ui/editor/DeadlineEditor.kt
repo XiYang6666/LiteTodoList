@@ -257,7 +257,7 @@ private fun Instant.labelIn(zone: TimeZone): String {
     return "${local.date.shortLabel()} ${local.time.shortLabel()}"
 }
 
-private fun DeadlineResolution.Failure.message(): String = when (this) {
+internal fun DeadlineResolution.Failure.message(): String = when (this) {
     DeadlineResolution.Failure.MISSING_DATE -> "目标周期没有这个日期"
     DeadlineResolution.Failure.UNAVAILABLE_LOCAL_TIME -> "目标时区没有这个当地时间"
     DeadlineResolution.Failure.NOT_AFTER_PUBLICATION -> "截止时间必须晚于发布时间"

@@ -104,8 +104,8 @@ internal fun projectCalendarSnapshot(
         @Suppress("DestructuringDeclaration")
         val occurrence = (value as? RecordValue.TodoOccurrence)?.occurrence ?: continue
         val key = occurrence.id.recordKey()
-        if (window.includes(occurrence.todo, occurrence.deadlineAtEndOfDay)) {
-            todos[key] = occurrence.todo.snapshot(key, occurrence.deadlineAtEndOfDay)
+        if (window.includes(occurrence.todo)) {
+            todos[key] = occurrence.todo.snapshot(key)
         } else {
             todos.remove(key)
         }
@@ -146,8 +146,8 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
     private val start = dates.start.atStartOfDayIn(zone)
     private val endExclusive = dates.endInclusive.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
 
-    fun includes(todo: Todo, deadlineAtEndOfDay: Boolean = false): Boolean {
-        val due = if (deadlineAtEndOfDay) todo.deadline - 1.nanoseconds else todo.deadline
+    fun includes(todo: Todo): Boolean {
+        val due = if (todo.deadlineAtEndOfDay) todo.deadline - 1.nanoseconds else todo.deadline
         return due in start..<endExclusive || todo.publishAt?.let { it in start..<endExclusive } == true
     }
 
@@ -187,9 +187,9 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
                 (deadlineDates?.takeUnless { it == publicationDates }
                     ?.let { revision.occurrences(id, it, nextRevision) } ?: emptySequence())
             for (occurrence in occurrences) {
-                if (includes(occurrence.todo, occurrence.deadlineAtEndOfDay)) {
+                if (includes(occurrence.todo)) {
                     val key = occurrence.id.recordKey()
-                    todos[key] = occurrence.todo.snapshot(key, occurrence.deadlineAtEndOfDay)
+                    todos[key] = occurrence.todo.snapshot(key)
                 }
             }
         }
@@ -200,5 +200,5 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
             (endExclusive - 1.nanoseconds - offset).toLocalDateTime(sourceZone).date
 }
 
-private fun Todo.snapshot(id: String, deadlineAtEndOfDay: Boolean = false): CalendarTodo =
+private fun Todo.snapshot(id: String): CalendarTodo =
     CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay, categoryId)

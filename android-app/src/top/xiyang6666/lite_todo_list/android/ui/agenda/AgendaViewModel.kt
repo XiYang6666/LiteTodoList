@@ -41,6 +41,9 @@ import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.RecordEdit
 import top.xiyang6666.lite_todo_list.core.EditResult
 import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.android.ui.editor.message
+import top.xiyang6666.lite_todo_list.core.model.DeadlineResolution
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
 import top.xiyang6666.lite_todo_list.core.sync.ConflictResolution
@@ -80,7 +83,7 @@ internal data class AgendaUiState(
     val lastSyncAt: Instant? = null,
     val syncError: String? = null,
     val requestLocalNetworkPermission: Boolean = false,
-    val error: String? = null,
+    val snackbarMessage: String? = null,
     val edit: EditAttempt? = null,
     val sessionKey: String = "local",
 )
@@ -224,6 +227,18 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
 
     fun restoreTodo(id: Uuid) = change("恢复待办失败") { this.restoreTodo(id) }
 
+    fun publishTemplateNow(id: Uuid, history: TodoTemplateHistory) = change("发布待办失败，请重试") {
+        val message = try {
+            when (val result = publishTodoNow(id, history)) {
+                is DeadlineResolution.Resolved -> "已发布一条待办"
+                is DeadlineResolution.Failure -> "无法发布，${result.message()}"
+            }
+        } catch (error: IllegalArgumentException) {
+            error.message ?: "待办模板已变化，请重新确认"
+        }
+        mutableState.update { it.copy(snackbarMessage = message) }
+    }
+
     fun resumeTemplate(id: Uuid, expected: RecordValue.TodoTemplateHistory) = change("待办模板已变化，请重新确认") {
         check(saveEdited(id, expected, RecordEdit.Template(expected.history.lastTemplate)) is EditResult.Saved)
     }
@@ -359,8 +374,8 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun clearError() {
-        mutableState.update { it.copy(error = null) }
+    fun clearMessage() {
+        mutableState.update { it.copy(snackbarMessage = null) }
     }
 
     private suspend fun open(next: DeviceSession, promptForPermission: Boolean = false) {
@@ -402,6 +417,6 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
 
     private fun displayError(error: Exception, message: String) {
         if (error is CancellationException) throw error
-        mutableState.update { it.copy(error = message, loading = false) }
+        mutableState.update { it.copy(snackbarMessage = message, loading = false) }
     }
 }

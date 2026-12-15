@@ -146,8 +146,8 @@ class CalendarServerTest {
         assertTrue(generated.deadlineAtEndOfDay)
         assertTrue(snapshot("2028-03-14").todos.isEmpty())
 
-        val completed = Todo("Annual report", "", deadline, TodoStatus.COMPLETED, publishAt)
-        val occurrence = TodoOccurrence(TodoOccurrenceId(id, publishAt), publication, completed, deadlineAtEndOfDay = true)
+        val completed = Todo("Annual report", "", deadline, TodoStatus.COMPLETED, publishAt, deadlineAtEndOfDay = true)
+        val occurrence = TodoOccurrence(TodoOccurrenceId(id, publishAt), publication, completed)
         assertEquals(OperationResult.Applied(1), sync(RecordValue.TodoOccurrence(occurrence)).result)
         assertEquals(TodoStatus.COMPLETED, snapshot("2028-03-13").todos.single().status)
         assertTrue(snapshot("2028-03-14").todos.isEmpty())

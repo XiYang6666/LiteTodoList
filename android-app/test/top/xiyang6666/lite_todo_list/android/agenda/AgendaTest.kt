@@ -36,6 +36,32 @@ import kotlin.time.Instant
 class AgendaTest {
     private val workspaceId = kotlin.uuid.Uuid.random()
     @Test
+    fun manualPublicationOutsideRuleDatesKeepsCategoryAndEndOfDay() {
+        val now = Instant.parse("2026-12-09T15:55:00Z")
+        val zone = TimeZone.of("Asia/Shanghai")
+        val day = LocalDate(2026, 12, 9)
+        val past = LocalDate(2026, 12, 8)
+        val core = LiteTodoListCore(clock = object : Clock { override fun now() = now })
+        val category = core.createCategory("工作", 210)
+        val rule = TodoPublicationRule(past..past, Recurrence.Daily, setOf(LocalTime(9, 0)))
+        val template = top.xiyang6666.lite_todo_list.core.model.TodoTemplate(
+            "报告", "日报", listOf(rule), zone.id, DeadlineRule.AfterDays(0), category)
+        val id = core.saveTodoTemplate(template)
+        core.publishTodoNow(id, core.todoTemplateHistories.single().item)
+        val agenda = core.agenda(HomeFilters(), CalendarSelection(), now, zone)
+        val todo = agenda.todayTodos.single()
+        assertEquals("报告", todo.title)
+        assertEquals("日报", todo.description)
+        assertEquals(category, todo.categoryId)
+        assertEquals(TodoStatus.INCOMPLETE, todo.status)
+        assertEquals(now, todo.publishAt)
+        assertTrue(todo.endsDisplayDay(zone))
+        assertEquals(todo, core.calendarSnapshot(day..day, zone).todos.single())
+        val tomorrow = LocalDate(2026, 12, 10)
+        assertTrue(core.calendarSnapshot(tomorrow..tomorrow, zone).todos.isEmpty())
+    }
+
+    @Test
     fun endOfDayDependsOnTheDisplayZoneAndCalendarBoundary() {
         val ny = TimeZone.of("America/New_York")
         val shanghai = TimeZone.of("Asia/Shanghai")

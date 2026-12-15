@@ -5,6 +5,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import top.xiyang6666.lite_todo_list.core.model.DeadlineResolution
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
@@ -321,6 +322,22 @@ class LiteTodoListCore(
             listOf(TodoTemplateRevision(now, template))
         )
         return save(id, RecordValue.TodoTemplateHistory(history))
+    }
+
+    /** Creates an independent todo without consuming or changing scheduled publications. */
+    fun publishTodoNow(id: Uuid, expected: TodoTemplateHistory): DeadlineResolution {
+        val template = requireNotNull(expected.current) { "待办模板已停用" }
+        val now = clock.now()
+        val due = template.deadlineAt(now)
+        if (due is DeadlineResolution.Resolved) {
+            val todo = template.publishedTodo(now, due)
+            val todoId = Uuid.random()
+            store.update { state ->
+                state.checkTarget(id, RecordValue.TodoTemplateHistory(expected))
+                state.applyEdit(todoId, null, RecordEdit.Task(todo))
+            }
+        }
+        return due
     }
 
     fun stopTodoTemplate(id: Uuid, expected: RecordValue? = null) {

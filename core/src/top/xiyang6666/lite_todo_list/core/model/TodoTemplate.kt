@@ -47,10 +47,12 @@ data class TodoTemplate(
     }
 
     internal fun occurrence(templateId: Uuid, date: LocalDate, publishAt: Instant, zone: TimeZone): TodoOccurrence? {
-        val (deadline, atEndOfDay) = deadlineRule.resolve(publishAt, zone) as? DeadlineResolution.Resolved ?: return null
-        val todo = Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt, categoryId)
-        return TodoOccurrence(TodoOccurrenceId(templateId, publishAt), date, todo, atEndOfDay)
+        val due = deadlineRule.resolve(publishAt, zone) as? DeadlineResolution.Resolved ?: return null
+        return TodoOccurrence(TodoOccurrenceId(templateId, publishAt), date, publishedTodo(publishAt, due))
     }
+
+    internal fun publishedTodo(publishAt: Instant, due: DeadlineResolution.Resolved) =
+        Todo(title, description, due.deadline, TodoStatus.INCOMPLETE, publishAt, categoryId, due.atEndOfDay)
 
     internal fun publications(dates: LocalDateRange): Sequence<Pair<LocalDate, Instant>> {
         val zone = TimeZone.of(zoneId)
@@ -103,7 +105,6 @@ data class TodoOccurrence(
     val id: TodoOccurrenceId,
     val date: LocalDate,
     val todo: Todo,
-    val deadlineAtEndOfDay: Boolean = false,
 ) {
     init { require(todo.publishAt == id.publishAt) }
 }
