@@ -1,10 +1,11 @@
 package top.xiyang6666.lite_todo_list.core
 
-import top.xiyang6666.lite_todo_list.core.sync.*
-import kotlinx.datetime.LocalDate
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
+import top.xiyang6666.lite_todo_list.core.model.Category
 import top.xiyang6666.lite_todo_list.core.model.DeadlineResolution
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
@@ -19,28 +20,9 @@ import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateRevision
-import top.xiyang6666.lite_todo_list.core.sync.CalendarSnapshot
-import top.xiyang6666.lite_todo_list.core.sync.ClientState
-import top.xiyang6666.lite_todo_list.core.sync.DeletedTodo
-import top.xiyang6666.lite_todo_list.core.sync.MemoryStateStore
-import top.xiyang6666.lite_todo_list.core.sync.OperationResult
-import top.xiyang6666.lite_todo_list.core.sync.PendingEdit
-import top.xiyang6666.lite_todo_list.core.model.Category
-import top.xiyang6666.lite_todo_list.core.model.orderedCategoryIds
-import top.xiyang6666.lite_todo_list.core.sync.CATEGORY_ORDER_ID
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
-import top.xiyang6666.lite_todo_list.core.sync.SETTINGS_ID
-import top.xiyang6666.lite_todo_list.core.sync.StateStore
-import top.xiyang6666.lite_todo_list.core.sync.SyncConflict
-import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
-import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
-import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
-import top.xiyang6666.lite_todo_list.core.sync.SyncTransport
-import top.xiyang6666.lite_todo_list.core.sync.projectCalendarSnapshot
-import top.xiyang6666.lite_todo_list.core.sync.recordKey
-import kotlin.time.Clock
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
+import top.xiyang6666.lite_todo_list.core.query.*
+import top.xiyang6666.lite_todo_list.core.record.*
+import top.xiyang6666.lite_todo_list.core.sync.*
 
 /** Use one store per device and authenticated account. Serialize calls to synchronize. */
 class LiteTodoListCore(
@@ -55,15 +37,6 @@ class LiteTodoListCore(
     val categoryList: List<Item<Category>>
         get() = store.read().categories()
 
-    private fun ClientState.categories(): List<Item<Category>> {
-        val categories = items(this).mapNotNull { entry ->
-            (entry.item as? RecordValue.Category)?.let { Item(it.category, entry.meta) }
-        }.associateBy { it.meta.id }
-        val order = value(CATEGORY_ORDER_ID.toString()) as? RecordValue.CategoryOrder
-        return orderedCategoryIds(categories.mapValues { it.value.item }, order?.categoryIds.orEmpty())
-            .map(categories::getValue)
-    }
-
     /** Compare the rendered snapshot with the effective local value in the same write transaction. */
     fun saveEdited(id: Uuid?, expected: RecordValue?, edit: RecordEdit): EditResult {
         require((id == null) == (expected == null))
@@ -71,7 +44,7 @@ class LiteTodoListCore(
         val key = target.toString()
         var result: EditResult = EditResult.Saved(target)
         store.update { state ->
-            val current = state.value(key)
+            val current = state.visibleValue(key)
             val baseline = if (edit is RecordEdit.Task && current is RecordValue.Todo && expected is RecordValue.Todo)
                 RecordValue.Todo(expected.todo.copy(status = current.todo.status)) else expected
             when {
@@ -92,7 +65,7 @@ class LiteTodoListCore(
             is RecordEdit.Template -> edit.template.categoryId
             else -> null
         }
-        require(category == null || value(category.toString()) is RecordValue.Category) { "分类已被删除，请重新选择" }
+        require(category == null || visibleValue(category.toString()) is RecordValue.Category) { "分类已被删除，请重新选择" }
         return when (edit) {
             is RecordEdit.Task -> {
                 val status = (current as? RecordValue.Todo)?.todo?.status ?: TodoStatus.INCOMPLETE
@@ -121,7 +94,7 @@ class LiteTodoListCore(
 
     private fun ClientState.checkTarget(id: Uuid, expected: RecordValue?) {
         val key = id.toString()
-        require(expected == null || value(key) == expected) { "记录已变化，请重新确认" }
+        require(expected == null || visibleValue(key) == expected) { "记录已变化，请重新确认" }
         require(pending.none { it.conflicted && it.operation.key == key }) { "请先处理同步冲突" }
     }
 
@@ -133,13 +106,13 @@ class LiteTodoListCore(
 
     fun updateCategory(id: Uuid, name: String, hue: Int) {
         store.update { state ->
-            val current = state.value(id.toString()) as? RecordValue.Category ?: error("Unknown category")
+            val current = state.visibleValue(id.toString()) as? RecordValue.Category ?: error("Unknown category")
             state.saveCategory(id, current.category.copy(name = name.trim(), hue = hue))
         }
     }
 
     private fun ClientState.saveCategory(id: Uuid, category: Category): ClientState {
-        val previous = value(id.toString()) as? RecordValue.Category
+        val previous = visibleValue(id.toString()) as? RecordValue.Category
         if (previous?.category?.name != category.name) {
             require(categories().none { it.item.name == category.name }) { "分类名称已存在" }
         }
@@ -149,7 +122,7 @@ class LiteTodoListCore(
     fun deleteCategory(id: Uuid, expected: RecordValue? = null) {
         store.update { state ->
             if (expected != null) state.checkTarget(id, expected)
-            require(state.value(id.toString()) is RecordValue.Category)
+            require(state.visibleValue(id.toString()) is RecordValue.Category)
             state.stageRecord(id, null)
         }
     }
@@ -166,16 +139,10 @@ class LiteTodoListCore(
     }
 
     val todoList: List<Item<Todo>>
-        get() = items().mapNotNull { (value, meta) ->
-            (value as? RecordValue.Todo)?.let { Item(it.todo, meta) }
-        }
+        get() = store.read().todos()
 
     val sharedTimes: Map<Uuid, SharedTime>
         get() = store.read().sharedTimes()
-
-    private fun ClientState.sharedTimes() = items(this).mapNotNull { entry ->
-        (entry.item as? SharedTime)?.let { entry.meta.id to it }
-    }.toMap()
 
     fun linkedEvents(id: Uuid) = eventList.filter { it.item.references(id) }
 
@@ -187,7 +154,7 @@ class LiteTodoListCore(
     fun archiveSharedTime(id: Uuid, archived: Boolean, expected: RecordValue? = null) {
         store.update { state ->
             if (expected != null) state.checkTarget(id, expected)
-            val current = state.value(id.toString()) as? SharedTime ?: error("Unknown shared time")
+            val current = state.visibleValue(id.toString()) as? SharedTime ?: error("Unknown shared time")
             state.save(id, when (current) {
                 is SharedDateRange -> current.copy(archived = archived)
                 is SharedRecurrence -> current.copy(archived = archived)
@@ -197,17 +164,17 @@ class LiteTodoListCore(
     }
 
     val eventList: List<Item<Event>>
-        get() = items().mapNotNull { (value, meta) ->
+        get() = store.read().visibleItems().mapNotNull { (value, meta) ->
             (value as? RecordValue.Event)?.let { Item(it.event, meta) }
         }
 
     val todoTemplates: List<Item<TodoTemplate>>
-        get() = items().mapNotNull { (value, meta) ->
+        get() = store.read().visibleItems().mapNotNull { (value, meta) ->
             (value as? RecordValue.TodoTemplateHistory)?.history?.current?.let { Item(it, meta) }
         }
 
     val todoTemplateHistories: List<Item<TodoTemplateHistory>>
-        get() = items().mapNotNull { (value, meta) ->
+        get() = store.read().visibleItems().mapNotNull { (value, meta) ->
             (value as? RecordValue.TodoTemplateHistory)?.let { Item(it.history, meta) }
         }
 
@@ -215,12 +182,12 @@ class LiteTodoListCore(
     val deletedTodos: List<DeletedTodo>
         get() {
             val state = store.read()
-            return state.deletedTodos.values.filter { state.value(it.id.toString()) == null }
+            return state.deletedTodos.values.filter { state.visibleValue(it.id.toString()) == null }
                 .sortedByDescending { it.deletedAt }
         }
 
     val configuredTimeZone: TimeZone?
-        get() = (store.read().value(SETTINGS_ID.toString()) as? RecordValue.Settings)?.defaultZoneId?.let(TimeZone::of)
+        get() = (store.read().visibleValue(SETTINGS_ID.toString()) as? RecordValue.Settings)?.defaultZoneId?.let(TimeZone::of)
 
     val defaultTimeZone: TimeZone
         get() = configuredTimeZone ?: TimeZone.UTC
@@ -233,61 +200,22 @@ class LiteTodoListCore(
             return state.pending.filter { it.conflicted }.map { it.operation.key }.distinct().mapNotNull(state::conflict)
         }
 
-    fun publishedManualTodos(): List<Item<Todo>> {
-        val now = clock.now()
-        return todoList.filter { it.item.isPublishedAt(now) }
-    }
+    fun publishedManualTodos() = store.read().publishedManualTodos(clock.now())
 
-    fun scheduledManualTodos(): List<Item<Todo>> {
-        val now = clock.now()
-        return todoList.filterNot { it.item.isPublishedAt(now) }
-    }
+    fun scheduledManualTodos() = store.read().scheduledManualTodos(clock.now())
 
     /** Projects the local calendar, including unsynced edits and deletions. */
     fun calendarSnapshot(dates: LocalDateRange, zone: TimeZone? = null): CalendarSnapshot =
-        projectCalendarSnapshot(items().map { (value, meta) -> meta.id to value }, dates, zone, clock.now())
+        projectCalendarSnapshot(store.read().visibleItems().map { (value, meta) -> meta.id to value }, dates, zone, clock.now())
 
     /** Dates are inclusive in each template revision's own time zone. */
-    fun publishedTodoOccurrences(dates: LocalDateRange): List<TodoOccurrence> {
-        val now = clock.now()
-        return todoOccurrences(dates).filter { it.id.publishAt <= now }
-    }
+    fun publishedTodoOccurrences(dates: LocalDateRange) =
+        store.read().publishedTodoOccurrences(dates, clock.now())
 
-    /** Published occurrences across the full recorded template history. */
-    @Suppress("DestructuringDeclaration")
-    fun publishedTodoOccurrences(now: Instant = clock.now()): List<TodoOccurrence> {
-        val items = items()
-        var first: LocalDate? = null
-        var last: LocalDate? = null
-        for ((value, _) in items) {
-            when (value) {
-                is RecordValue.TodoTemplateHistory -> for (revision in value.history.revisions) {
-                    val template = revision.template ?: continue
-                    if (revision.effectiveAt > now) continue
-                    val zone = TimeZone.of(template.zoneId)
-                    val start = revision.effectiveAt.toLocalDateTime(zone).date
-                    val end = now.toLocalDateTime(zone).date
-                    first = first?.let { minOf(it, start) } ?: start
-                    last = last?.let { maxOf(it, end) } ?: end
-                }
-                is RecordValue.TodoOccurrence -> if (value.occurrence.id.publishAt <= now) {
-                    val date = value.occurrence.date
-                    first = first?.let { minOf(it, date) } ?: date
-                    last = last?.let { maxOf(it, date) } ?: date
-                }
-                else -> Unit
-            }
-        }
-        val start = first ?: return emptyList()
-        val end = checkNotNull(last)
-        return todoOccurrences(start..end, items).filter { it.id.publishAt <= now }
-    }
+    fun publishedTodoOccurrences(now: Instant = clock.now()) = store.read().publishedTodoOccurrences(now)
 
-    /** Dates are inclusive in each template revision's own time zone. */
-    fun scheduledTodoOccurrences(dates: LocalDateRange): List<TodoOccurrence> {
-        val now = clock.now()
-        return todoOccurrences(dates).filter { it.id.publishAt > now }
-    }
+    fun scheduledTodoOccurrences(dates: LocalDateRange) =
+        store.read().scheduledTodoOccurrences(dates, clock.now())
 
     fun setDefaultTimeZone(zone: TimeZone) {
         store.update { it.enqueue(SETTINGS_ID, RecordValue.Settings(zone.id)) }
@@ -300,7 +228,7 @@ class LiteTodoListCore(
 
     fun setTodoStatus(id: Uuid, status: TodoStatus) {
         store.update { state ->
-            val todo = (state.value(id.toString()) as? RecordValue.Todo)?.todo ?: error("Unknown todo")
+            val todo = (state.visibleValue(id.toString()) as? RecordValue.Todo)?.todo ?: error("Unknown todo")
             require(todo.isPublishedAt(clock.now())) { "The todo has not been published" }
             state.stageRecord(id, RecordValue.Todo(todo.copy(status = status)))
         }
@@ -322,7 +250,7 @@ class LiteTodoListCore(
     private fun ClientState.reviseTemplate(id: Uuid, input: TodoTemplate): ClientState {
         val resolver = SharedTimeResolver(sharedTimes())
         val template = requireNotNull(resolver.snapshot(input)) { "共享时间已失效，请重新选择" }
-        val existing = value(id.toString()) as? RecordValue.TodoTemplateHistory
+        val existing = visibleValue(id.toString()) as? RecordValue.TodoTemplateHistory
         val now = clock.now()
         val history = existing?.history?.revise(template, now) ?: TodoTemplateHistory(
             listOf(TodoTemplateRevision(now, template))
@@ -349,7 +277,7 @@ class LiteTodoListCore(
     fun stopTodoTemplate(id: Uuid, expected: RecordValue? = null) {
         store.update { state ->
             if (expected != null) state.checkTarget(id, expected)
-            val template = state.value(id.toString()) as? RecordValue.TodoTemplateHistory ?: error("Unknown todo template")
+            val template = state.visibleValue(id.toString()) as? RecordValue.TodoTemplateHistory ?: error("Unknown todo template")
             state.stopTemplate(id, template.history)
         }
     }
@@ -357,8 +285,8 @@ class LiteTodoListCore(
     fun setTodoStatus(id: TodoOccurrenceId, status: TodoStatus) {
         store.update { state ->
             require(id.publishAt <= clock.now()) { "The todo occurrence has not been published" }
-            val existing = (state.value(id.recordKey()) as? RecordValue.TodoOccurrence)?.occurrence
-            val template = state.value(id.templateId.toString()) as? RecordValue.TodoTemplateHistory
+            val existing = (state.visibleValue(id.recordKey()) as? RecordValue.TodoOccurrence)?.occurrence
+            val template = state.visibleValue(id.templateId.toString()) as? RecordValue.TodoTemplateHistory
             val generated = template?.history?.occurrence(id)
             val occurrence = existing ?: generated ?: error("Unknown todo occurrence")
             state.enqueue(
@@ -383,7 +311,7 @@ class LiteTodoListCore(
         require(id != SETTINGS_ID && id != CATEGORY_ORDER_ID)
         store.update { state ->
             if (expected != null) state.checkTarget(id, expected)
-            when (val value = state.value(id.toString())) {
+            when (val value = state.visibleValue(id.toString())) {
                 null -> state
                 is RecordValue.Todo -> {
                     val deleted = DeletedTodo(id, value.todo, clock.now())
@@ -400,7 +328,7 @@ class LiteTodoListCore(
     fun restoreTodo(id: Uuid) {
         store.update { state ->
             val deleted = state.deletedTodos[id] ?: return@update state
-            if (state.value(id.toString()) != null) return@update state
+            if (state.visibleValue(id.toString()) != null) return@update state
             state.stageRecord(id, RecordValue.Todo(deleted.todo)).removeRestoredTodos()
         }
     }
@@ -467,7 +395,7 @@ class LiteTodoListCore(
             )
             if (resolution == ConflictResolution.ACCEPT_REMOTE) return@update cleared.removeRestoredTodos()
             val id = conflict.recordId
-            val local = migrated.value(key)
+            val local = migrated.visibleValue(key)
             val remote = migrated.records[key]?.value
             val value = if (local is RecordValue.TodoTemplateHistory && remote is RecordValue.TodoTemplateHistory) {
                 val now = clock.now()
@@ -481,59 +409,12 @@ class LiteTodoListCore(
         return result
     }
 
-    private fun items(state: ClientState = store.read()): List<Item<RecordValue>> {
-        val local = state.pending.associateBy { it.operation.key } + state.recordDrafts
-        return (state.records.keys + local.keys).mapNotNull { key ->
-            val edit = local[key]
-            val record = state.records[key]
-            val value = (if (edit == null) record?.value else edit.operation.value) ?: return@mapNotNull null
-            val id = edit?.operation?.recordId ?: checkNotNull(record).id
-            Item(state.projectSharedEdits(value, edit), Metadata(id, record?.version, edit?.updatedAt ?: checkNotNull(record).updatedAt))
-        }
-    }
-
-    private fun todoOccurrences(dates: LocalDateRange, items: List<Item<RecordValue>> = items()): List<TodoOccurrence> {
-        val occurrences = mutableMapOf<TodoOccurrenceId, TodoOccurrence>()
-        for ((value, meta) in items) {
-            if (value is RecordValue.TodoTemplateHistory) {
-                for (occurrence in value.history.occurrences(meta.id, dates)) occurrences[occurrence.id] = occurrence
-            }
-        }
-        // A saved occurrence survives even if another device had a different template revision when it acted.
-        for ((value, _) in items) {
-            if (value is RecordValue.TodoOccurrence && value.occurrence.date in dates) {
-                occurrences[value.occurrence.id] = value.occurrence
-            }
-        }
-        return occurrences.values.sortedWith(compareBy({ it.id.publishAt }, { it.id.templateId.toString() }))
-    }
-
     private fun ClientState.stopTemplate(id: Uuid, history: TodoTemplateHistory): ClientState =
         if (history.current == null) this else stageRecord(id, RecordValue.TodoTemplateHistory(history.revise(null, clock.now())))
 
-    private fun ClientState.value(key: String): RecordValue? {
-        val edit = recordDrafts[key] ?: pending.lastOrNull { it.operation.key == key }
-        val raw = (if (edit == null) records[key]?.value else edit.operation.value) ?: return null
-        return projectSharedEdits(raw, edit)
-    }
-
-    // The server appends these same revisions atomically with the shared field. Until then,
-    // replay only changes after the latest local template edit (which already includes its predecessors).
-    private fun ClientState.projectSharedEdits(value: RecordValue, edit: PendingEdit?): RecordValue {
-        if (value !is RecordValue.TodoTemplateHistory || pending.isEmpty()) return value
-        val start = if (edit == null) 0 else pending.indexOf(edit).takeIf { it >= 0 }?.plus(1) ?: return value
-        var history = value.history
-        for (i in start until pending.size) {
-            val op = pending[i].operation
-            val at = op.sharedEditAt ?: continue
-            history = history.withSharedTime(op.recordId, op.value as SharedTime, at)
-        }
-        return RecordValue.TodoTemplateHistory(history)
-    }
-
     private fun ClientState.save(id: Uuid, value: RecordValue): ClientState {
         require(id != SETTINGS_ID && id != CATEGORY_ORDER_ID)
-        val current = value(id.toString())
+        val current = visibleValue(id.toString())
         require(current == null || current::class == value::class) { "A record cannot change its type" }
         return stageRecord(id, value)
     }
@@ -579,7 +460,7 @@ class LiteTodoListCore(
         val key = id.toString()
         if (value is SharedTime && value !is SharedTimeSlot) {
             val now = clock.now()
-            val linked = items(state).any { entry ->
+            val linked = state.visibleItems().any { entry ->
                 val history = (entry.item as? RecordValue.TodoTemplateHistory)?.history
                 history != null && history.withSharedTime(id, value, now) != history
             }
@@ -650,7 +531,7 @@ class LiteTodoListCore(
 
     private fun ClientState.clearConvergedConflicts(): ClientState {
         val keys = pending.asSequence().filter { it.conflicted }.map { it.operation.key }.filter { key ->
-            records.containsKey(key) && records[key]?.value == value(key) &&
+            records.containsKey(key) && records[key]?.value == visibleValue(key) &&
                 pending.none { it.operation.key == key && it.submitted && !it.conflicted }
         }.toSet()
         if (keys.isEmpty()) return this
