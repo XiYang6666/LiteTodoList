@@ -115,6 +115,7 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, filter: EventFilter, open:
 internal fun EventMenu(id: String, open: (String, String?) -> Unit) {
     MoreMenu { close ->
         MenuAction(stringResource(R.string.action_edit), close, icon = R.drawable.ic_edit) { open("event", id) }
+        MenuAction("复制", close, icon = R.drawable.ic_content_copy) { open("copy:event", id) }
         MenuAction(stringResource(R.string.action_delete), close, destructive = true, icon = R.drawable.ic_delete_outline) { open("deleteEvent", id) }
     }
 }
@@ -124,6 +125,7 @@ internal fun EventEditor(
     agenda: Agenda,
     actions: AgendaViewModel,
     event: Event?,
+    duplicating: Boolean,
     saveState: EditorSave,
     category: CategoryPicker,
     close: () -> Unit,
@@ -188,7 +190,7 @@ internal fun EventEditor(
     val dirty = patches != initial || category.dirty || title != event?.title.orEmpty() || description != event?.description.orEmpty() ||
         zone != (event?.zoneId ?: agenda.zone.id) || rules != event?.rules.orEmpty()
     EditorForm(
-        title = if (event == null) stringResource(R.string.create_event) else "编辑事件",
+        title = if (duplicating) "复制事件" else if (event == null) stringResource(R.string.create_event) else "编辑事件",
         primaryLabel = "保存事件",
         scroll = scroll,
         close = { if (dirty) discard = true else close() },

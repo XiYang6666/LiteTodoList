@@ -53,6 +53,7 @@ internal fun TemplateEditor(
     agenda: Agenda,
     actions: AgendaViewModel,
     history: TodoTemplateHistory?,
+    copying: Boolean,
     saveState: EditorSave,
     category: CategoryPicker,
     close: () -> Unit,
@@ -100,7 +101,7 @@ internal fun TemplateEditor(
     val dirty = category.dirty || title != template?.title.orEmpty() || description != template?.description.orEmpty() ||
         zone != (template?.zoneId ?: deviceZone.id) || deadlineDraft != initialDeadline || rules != template?.rules.orEmpty()
     EditorForm(
-        title = if (template == null) stringResource(R.string.create_template) else "编辑待办模板",
+        title = if (copying) "复制待办模板" else if (template == null) stringResource(R.string.create_template) else "编辑待办模板",
         primaryLabel = "预览待办模板",
         scroll = scroll,
         close = { if (dirty) discard = true else close() },
@@ -126,7 +127,7 @@ internal fun TemplateEditor(
                 return@submit
             }
             val now = Clock.System.now()
-            previewStart = maxOf(now, history?.revisions?.last()?.effectiveAt ?: now).toString()
+            previewStart = if (copying) now.toString() else maxOf(now, history?.revisions?.last()?.effectiveAt ?: now).toString()
             previewTemplateJson = Json.encodeToString(draft)
         },
     ) {

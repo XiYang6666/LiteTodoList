@@ -30,7 +30,7 @@ import top.xiyang6666.lite_todo_list.android.ui.components.EditorError
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorPage
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
 import top.xiyang6666.lite_todo_list.android.ui.components.TimeField
-import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
+import top.xiyang6666.lite_todo_list.core.model.Todo
 import kotlin.time.Instant
 
 internal enum class TodoInputError { TITLE, DEADLINE, PUBLICATION, ORDER }
@@ -54,7 +54,8 @@ internal fun validateTodoTimes(deadline: Instant, validDeadline: Boolean, schedu
 internal fun TodoEditor(
     initialDay: LocalDate,
     zone: TimeZone,
-    todo: CalendarTodo?,
+    todo: Todo?,
+    copying: Boolean,
     saveState: EditorSave,
     category: CategoryPicker,
     onDismiss: () -> Unit,
@@ -88,7 +89,7 @@ internal fun TodoEditor(
 
     BackHandler(onBack = requestClose)
     EditorPage(
-        title = if (todo == null) stringResource(R.string.create_todo) else "编辑待办",
+        title = if (copying) "复制待办" else if (todo == null) stringResource(R.string.create_todo) else "编辑待办",
         primaryLabel = "保存待办", scroll = rememberScrollState(), close = requestClose, saveState = saveState,
         submit = submit@{
             if (title.isBlank()) {
