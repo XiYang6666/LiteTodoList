@@ -36,4 +36,15 @@ $env:LITE_TODO_TOKEN = [guid]::NewGuid().ToString(); $env:LITE_TODO_TOKEN
 
 ## 模型用量
 
+下方卡片由 [codex-usage-card](https://github.com/XiYang6666/codex-usage-card) 生成，仅统计生成卡片的电脑上保留的本项目 Codex 会话。多人协作时，建议只在一台电脑上启用自动更新。
+
+如需维护卡片，请准备好 Git、Python 3.9+ 和 uv，在本仓库根目录执行：
+
+```powershell
+uv tool install git+https://github.com/XiYang6666/codex-usage-card.git
+codex-usage-card install
+```
+
+安装后，Git 的 `pre-commit` 钩子会在提交前刷新并暂存 `assets/codex-usage.svg`。重新克隆仓库后需再次运行 `codex-usage-card install`。只想查看本机统计时，运行 `codex-usage-card stats` 即可。
+
 ![本机 Codex 项目会话的模型用量统计](assets/codex-usage.svg)
