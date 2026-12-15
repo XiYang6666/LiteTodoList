@@ -9,6 +9,16 @@ import kotlin.uuid.Uuid
 
 class ConflictDiffTest {
     @Test
+    fun eventExceptionsAppearEvenWhenRulesAreUnchanged() {
+        val day = LocalDate(2026, 12, 13)
+        val event = Event("A", "", listOf(EventRule.Once(day)))
+        val edited = event.copy(exclusions = setOf(EventPatch(day)),
+            additions = setOf(EventPatch(LocalDate(2026, 12, 14))))
+        val changes = differences(RecordValue.Event(edited), RecordValue.Event(event)).filter { it.changed }
+        assertEquals(listOf("取消", "额外添加"), changes.map { it.local })
+    }
+
+    @Test
     fun ruleTypeChangeKeepsTheSameField() {
         val day = LocalDate(2026, 12, 13)
         fun event(rule: EventRule) = RecordValue.Event(Event("A", "", listOf(rule)))

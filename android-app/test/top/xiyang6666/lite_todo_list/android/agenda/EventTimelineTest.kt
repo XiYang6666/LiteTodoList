@@ -7,6 +7,7 @@ import top.xiyang6666.lite_todo_list.android.calendar.CalendarSelection
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.*
 import top.xiyang6666.lite_todo_list.core.sync.EventResolver
+import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -21,6 +22,32 @@ class EventTimelineTest {
     private val zone = TimeZone.of("Asia/Shanghai")
     private fun slots(vararg hours: Int) =
         EventDaySchedule.TimeSlots(hours.map { DayTimeSlot(LocalTime(it, 0), 1.hours) })
+
+    @Test
+    fun linkedExtraUsesTheCurrentSharedTimeEvenWhenItMovesOntoACancelledSlot() {
+        val id = Uuid.random()
+        val slot = DayTimeSlot(LocalTime(10, 0), 1.hours)
+        val event = Event("课程", "", listOf(EventRule.Once(day, slots(10))), zone.id,
+            exclusions = setOf(EventPatch(day, slot)),
+            additions = setOf(EventPatch(day, FieldValue.Reference(id))))
+        fun at(hour: Int) = event.timing(EventResolver(mapOf(id to
+            SharedTimeSlot("课程", slot.copy(start = LocalTime(hour, 0))))), now, zone)
+        assertEquals(EventTiming(EventStatus.ACTIVE, now + 1.hours), at(10))
+        assertEquals(EventTiming(EventStatus.UPCOMING, now + 2.hours), at(12))
+        assertEquals(EventStatus.ENDED, event.timing(EventResolver(), now, zone).status)
+    }
+
+    @Test
+    fun cancelledSlotsAndIndependentAdditionsDriveTiming() {
+        val event = Event("课程", "", listOf(EventRule.Once(day, slots(10))), zone.id,
+            exclusions = setOf(EventPatch(day, DayTimeSlot(LocalTime(10, 0), 1.hours))))
+        assertEquals(EventTiming(EventStatus.ENDED, null), event.timing(EventResolver(), now, zone))
+        val next = event.copy(additions = setOf(EventPatch(LocalDate(2026, 12, 16))))
+        assertEquals(EventTiming(EventStatus.UPCOMING, now + 14.hours, LocalDate(2026, 12, 16)),
+            next.timing(EventResolver(), now, zone))
+        val active = event.copy(additions = setOf(EventPatch(day, DayTimeSlot(LocalTime(10, 0), 2.hours))))
+        assertEquals(EventTiming(EventStatus.ACTIVE, now + 2.hours), active.timing(EventResolver(), now, zone))
+    }
 
     @Test
     fun repeatedSlotsAndMultipleRulesUseActualStartAndExclusiveEnd() {

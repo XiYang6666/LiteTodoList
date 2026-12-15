@@ -25,6 +25,8 @@ import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
+import top.xiyang6666.lite_todo_list.core.model.EventPatch
+import top.xiyang6666.lite_todo_list.core.model.inactivePatches
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
@@ -38,6 +40,21 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class EventEditorTest {
+    @Test
+    fun cleanupOnlyRemovesUnmatchedExclusionsAndOverlappingAdditionsFromDraft() {
+        val first = EventPatch(LocalDate(2026, 12, 14))
+        val last = EventPatch(LocalDate(2026, 12, 15))
+        val stale = EventPatch(LocalDate(2026, 12, 13))
+        val extra = EventPatch(LocalDate(2026, 12, 16))
+        val event = Event("课程", "", listOf(EventRule.Recurring(first.date..last.date,
+            EventDaySchedule.AllDay, Recurrence.Daily)), TimeZone.UTC.id,
+            exclusions = setOf(first, stale), additions = setOf(last, extra))
+        val draft = Json.decodeFromString<PatchDraft>(Json.encodeToString(PatchDraft(event)))
+        val cleaned = draft.remove(EventResolver().resolve(event).inactivePatches())
+        assertEquals(PatchDraft(setOf(first), setOf(extra)), cleaned)
+        assertEquals(PatchDraft(event), draft)
+    }
+
     @Test
     fun templatesOfferOnlyDatesAndRepeatAsCopiesAndCountActiveLinksOnce() {
         val now = Instant.parse("2026-12-13T12:00:00Z")

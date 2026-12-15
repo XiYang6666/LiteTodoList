@@ -42,7 +42,21 @@ data class SharedTimeSlot(
     init { require(name.isNotBlank()) }
 }
 
-data class ResolvedEvent(val zoneId: String?, val rules: List<ResolvedEventRule>)
+data class ResolvedEvent(
+    val zoneId: String?,
+    val rules: List<ResolvedEventRule>,
+    val exclusions: Set<EventPatch> = emptySet(),
+    val additions: Set<EventPatch> = emptySet(),
+    val resolver: EventResolver = EventResolver(),
+) {
+    /** Keep the stored reference for editing, but compare and expand its current local time. */
+    fun fixedTime(patch: EventPatch): EventPatch? {
+        val field = patch.slot as? FieldValue.Reference ?: return patch
+        return resolver.slot(field)?.let { EventPatch(patch.date, it) }
+    }
+
+    val additionTimes get() = additions.mapNotNullTo(mutableSetOf(), ::fixedTime)
+}
 
 sealed interface ResolvedEventRule {
     val slots: List<DayTimeSlot>? // null denotes an all-day rule
@@ -67,7 +81,7 @@ sealed interface ResolvedEventRule {
 
 private fun List<DayTimeSlot>?.schedule() = this?.let { EventDaySchedule.TimeSlots(it) } ?: EventDaySchedule.AllDay
 
-fun Event.references(id: Uuid): Boolean = rules.any { rule ->
+fun Event.references(id: Uuid): Boolean = additions.any { it.slot?.references(id) == true } || rules.any { rule ->
     (rule is EventRule.Recurring && (rule.dateRange.references(id) || rule.recurrence.references(id))) ||
         (rule.daySchedule as? EventDaySchedule.TimeSlots)?.slots?.any { it.references(id) } == true
 }
@@ -142,5 +156,6 @@ class EventResolver(library: Map<Uuid, SharedTime> = emptyMap()) : SharedTimeRes
         }
     }
 
-    fun resolve(event: Event) = ResolvedEvent(event.zoneId, event.rules.mapNotNull { resolve(it) })
+    fun resolve(event: Event) = ResolvedEvent(event.zoneId, event.rules.mapNotNull { resolve(it) },
+        event.exclusions, event.additions, this)
 }

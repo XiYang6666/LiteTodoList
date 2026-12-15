@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -57,10 +58,12 @@ import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.sync.EventResolver
+import top.xiyang6666.lite_todo_list.core.sync.ResolvedEvent
 import top.xiyang6666.lite_todo_list.core.sync.ResolvedEventRule
 import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
 
 private fun EventTiming.summary(agenda: Agenda): String {
+    if (status == EventStatus.ENDED && time == null) return "全部场次已取消"
     val local = time?.toLocalDateTime(agenda.zone) ?: return "请检查共享时间或重复条件"
     val date = allDay ?: local.date
     val day = if (date == agenda.today) "今天" else date.shortLabel()
@@ -131,6 +134,8 @@ internal fun EventEditor(
     var zone by rememberSaveable { mutableStateOf(event?.zoneId ?: agenda.zone.id) }
     var rulesJson by rememberSaveable { mutableStateOf(Json.encodeToString(event?.rules.orEmpty())) }
     val rules = remember(rulesJson) { Json.decodeFromString<List<EventRule>>(rulesJson) }
+    val initial = remember(event) { PatchDraft(event) }
+    var patchesJson by rememberSaveable { mutableStateOf(Json.encodeToString(initial)) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var errorField by rememberSaveable { mutableStateOf<String?>(null) }
     var discard by rememberSaveable { mutableStateOf(false) }
@@ -160,8 +165,27 @@ internal fun EventEditor(
         return
     }
 
-    val timed = rules.any { it.daySchedule is EventDaySchedule.TimeSlots }
-    val dirty = category.dirty || title != event?.title.orEmpty() || description != event?.description.orEmpty() ||
+    val patches = remember(patchesJson) { Json.decodeFromString<PatchDraft>(patchesJson) }
+    val timed = rules.any { it.daySchedule is EventDaySchedule.TimeSlots } || patches.additions.any { it.slot != null }
+    val zoneId = if (timed) runCatching { TimeZone.of(zone.trim()).id }.getOrNull()
+        else event?.zoneId ?: agenda.zone.id
+    val source = remember(zoneId, rules, patches, agenda.resolver) {
+        ResolvedEvent(zoneId, rules.mapNotNull { agenda.resolver.resolve(it) }, patches.exclusions, patches.additions, agenda.resolver)
+    }
+    val ready = rules.isNotEmpty() && source.rules.size == rules.size && zoneId != null
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    fun commit() = save(Event(title.trim(), description.trim(), rules, if (timed) zoneId else event?.zoneId,
+        category.id, patches.exclusions, patches.additions))
+    val newlyInactive = remember(source, event, agenda.resolver) {
+        source.inactivePatches() - event?.let { agenda.resolver.resolve(it).inactivePatches() }.orEmpty()
+    }
+    if (confirming) {
+        AlertDialog(onDismissRequest = { confirming = false }, title = { Text("例外事件有变化") },
+            text = { Text("本次修改将使 ${newlyInactive.size} 条例外失效或与规则重合。记录会保留，规则再次变化时可能生效。") },
+            confirmButton = { TextButton({ confirming = false; commit() }) { Text("继续保存") } },
+            dismissButton = { TextButton({ confirming = false }) { Text("返回检查") } })
+    }
+    val dirty = patches != initial || category.dirty || title != event?.title.orEmpty() || description != event?.description.orEmpty() ||
         zone != (event?.zoneId ?: agenda.zone.id) || rules != event?.rules.orEmpty()
     EditorForm(
         title = if (event == null) stringResource(R.string.create_event) else "编辑事件",
@@ -170,14 +194,15 @@ internal fun EventEditor(
         close = { if (dirty) discard = true else close() },
         saveState = saveState,
         submit = {
-            val zoneId = if (timed) runCatching { TimeZone.of(zone.trim()).id }.getOrNull() else event?.zoneId
             errorField = when {
                 title.isBlank() -> "title"
                 rules.isEmpty() -> "rules"
                 timed && zoneId == null -> "zone"
                 else -> null
             }
-            if (errorField == null) save(Event(title.trim(), description.trim(), rules, zoneId, category.id))
+            if (errorField == null) {
+                if (newlyInactive.isNotEmpty() && ready) confirming = true else commit()
+            }
         },
     ) {
         EditorBlock(stringResource(R.string.basic_info)) {
@@ -208,6 +233,10 @@ internal fun EventEditor(
                 }
             }
             EditorError("请至少添加一条事件规则".takeIf { errorField == "rules" })
+        }
+        PatchEditor(agenda, source, patches, ready) {
+            if (!timed && it.additions.any { patch -> patch.slot != null }) zone = checkNotNull(zoneId)
+            patchesJson = Json.encodeToString(it)
         }
     }
     ConfirmDiscard(discard, { discard = false }, close)

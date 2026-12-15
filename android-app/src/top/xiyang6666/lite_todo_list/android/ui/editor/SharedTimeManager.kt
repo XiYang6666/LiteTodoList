@@ -123,6 +123,7 @@ private fun LinkedRecords(agenda: Agenda, id: Uuid, close: () -> Unit) {
                     if (event.description.isNotBlank()) Text(event.description)
                     event.zoneId?.let { Text("时区 $it") }
                     event.rules.forEach { EventRuleSummary(it, agenda.resolver, true) }
+                    PatchList(agenda.resolver.resolve(event))
                 }
             }
         }, confirmButton = {
@@ -219,7 +220,17 @@ private fun SharedTimeForm(
                     Text("修改前")
                     TimeSummary(initial)
                     Text("修改后")
-                    TimeSummary(value(name.trim()))
+                    val updated = value(name.trim())
+                    TimeSummary(updated)
+                    val resolver = EventResolver(agenda.resolver.library + (id to updated))
+                    for ((event) in agenda.eventDefinitions) {
+                        if (!event.references(id)) continue
+                        val newlyInactive = resolver.resolve(event).inactivePatches() -
+                            agenda.resolver.resolve(event).inactivePatches()
+                        if (newlyInactive.isNotEmpty()) {
+                            Text("「${event.title}」有 ${newlyInactive.size} 条例外将失效或与规则重合，记录会保留。")
+                        }
+                    }
                     if (links.events > 0) Text("将影响 ${links.events} 个事件，包括过去和未来的日历记录。")
                     if (links.templates > 0) Text("将影响 ${links.templates} 个待办模板的后续发布，已发布的待办保持不变。")
                     TextButton({ viewing = true }) { Text("查看关联记录") }

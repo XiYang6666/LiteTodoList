@@ -29,27 +29,51 @@ sealed interface EventOccurrence {
 fun Event.occurrences(dates: LocalDateRange, resolver: EventResolver = EventResolver()): List<EventOccurrence> =
     resolver.resolve(this).occurrences(dates)
 
-fun ResolvedEvent.occurrences(dates: LocalDateRange): List<EventOccurrence> {
-    val zone = zoneId?.let(TimeZone::of)
-    val occurrences = mutableSetOf<EventOccurrence>()
+private fun EventPatch.occurrence(zone: TimeZone?): EventOccurrence? {
+    if (slot == null) return EventOccurrence.AllDay(date)
+    val time = literalSlot ?: return null
+    val eventZone = zone ?: return null
+    val start = LocalDateTime(date, time.start).scheduledInstant(eventZone) ?: return null
+    val end = start + time.duration
+    if (end > date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(eventZone)) return null
+    return EventOccurrence.Timed(date, start, end)
+}
+
+private fun ResolvedEvent.ruleTimes(dates: LocalDateRange) = sequence {
     for (rule in rules) {
         for (date in rule.matchingDates(dates)) {
-            when (val slots = rule.slots) {
-                null -> occurrences.add(EventOccurrence.AllDay(date))
-                else -> {
-                    val eventZone = checkNotNull(zone)
-                    val dayEnd = date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(eventZone)
-                    for (slot in slots) {
-                        val start = LocalDateTime(date, slot.start).scheduledInstant(eventZone) ?: continue
-                        val end = start + slot.duration
-                        if (end <= dayEnd) occurrences.add(EventOccurrence.Timed(date, start, end))
-                    }
-                }
-            }
+            val slots = rule.slots
+            if (slots == null) yield(EventPatch(date))
+            else for (slot in slots) yield(EventPatch(date, slot))
         }
     }
-    return occurrences.sortedWith(compareBy({ it.date }, { (it as? EventOccurrence.Timed)?.start },
-        { (it as? EventOccurrence.Timed)?.endExclusive }))
+}
+
+/** Selectable original occurrences, before applying either set of exceptions. */
+fun ResolvedEvent.originalTimes(date: LocalDate): Set<EventPatch> {
+    val zone = zoneId?.let(TimeZone::of)
+    return ruleTimes(date..date).filter { it.occurrence(zone) != null }.toSet()
+}
+
+/** Recompute against current shared values. Never discard exceptions during resolution. */
+fun ResolvedEvent.inactivePatches(): Set<EventPatch> {
+    val zone = zoneId?.let(TimeZone::of)
+    val originals = mutableMapOf<LocalDate, Set<EventPatch>>()
+    return (exclusions + additions).filterTo(mutableSetOf()) { patch ->
+        val fixed = fixedTime(patch) ?: return@filterTo true
+        val matches = fixed in originals.getOrPut(patch.date) { originalTimes(patch.date) }
+        if (patch in exclusions) !matches
+        else (matches && fixed !in exclusions) || fixed.occurrence(zone) == null
+    }
+}
+
+fun ResolvedEvent.occurrences(dates: LocalDateRange): List<EventOccurrence> {
+    val zone = zoneId?.let(TimeZone::of)
+    val times = ruleTimes(dates).filterNot { it in exclusions } +
+        additions.asSequence().filter { it.date in dates }.mapNotNull(::fixedTime)
+    return times.mapNotNull { it.occurrence(zone) }.toSet()
+        .sortedWith(compareBy({ it.date }, { (it as? EventOccurrence.Timed)?.start },
+            { (it as? EventOccurrence.Timed)?.endExclusive }))
 }
 
 /** Skips skipped local times. An overlap uses the earlier instant. */

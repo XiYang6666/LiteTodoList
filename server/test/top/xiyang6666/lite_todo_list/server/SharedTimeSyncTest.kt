@@ -168,6 +168,27 @@ class SharedTimeSyncTest {
     }
 
     @Test
+    fun linkedExtraFollowsSharedSlotAcrossDevicesWhileCopyStaysFixed() {
+        val a = LiteTodoListCore()
+        val b = LiteTodoListCore()
+        val slot = DayTimeSlot(LocalTime(8, 0), 1.hours)
+        val id = a.saveSharedTime(SharedTimeSlot("Class", slot))
+        val event = Event("Class", "", listOf(EventRule.Once(day)), "UTC",
+            additions = setOf(EventPatch(day, slot), EventPatch(end, FieldValue.Reference(id))))
+        a.saveEvent(event)
+        a.synchronize(workspaceId, transport)
+        b.synchronize(workspaceId, transport)
+        assertEquals(event, b.linkedEvents(id).single().item)
+        b.saveSharedTime(SharedTimeSlot("Class", slot.copy(start = LocalTime(10, 0))), id)
+        b.synchronize(workspaceId, transport)
+        a.synchronize(workspaceId, transport)
+        val events = a.calendarSnapshot(dates).events
+        assertEquals(events, server.calendarSnapshot("user", dates).events)
+        assertEquals(listOf(Instant.parse("2026-12-14T08:00:00Z"), Instant.parse("2026-12-16T10:00:00Z")),
+            events.mapNotNull { it.start })
+    }
+
+    @Test
     fun mixedRulesSurviveRetryRestartAndTypeConflict() {
         val a = LiteTodoListCore()
         val b = LiteTodoListCore()

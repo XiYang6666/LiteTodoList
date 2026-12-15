@@ -21,6 +21,7 @@ import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
+import top.xiyang6666.lite_todo_list.core.model.EventPatch
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceConditionGroup
@@ -200,7 +201,7 @@ class CalendarServerTest {
         val event = Event("Planning", "", rules = listOf(
             EventRule.Once(eventDate),
             EventRule.Recurring(eventDate..LocalDate(2026, 12, 13), EventDaySchedule.AllDay, recurrence),
-        ))
+        ), exclusions = setOf(EventPatch(eventDate)), additions = setOf(EventPatch(LocalDate(2026, 12, 8))))
         val eventId = Uuid.random()
         val eventValue = RecordValue.Event(event)
         val eventSync = sync(SyncRequest(workspaceId, original.cursor, SyncOperation(Uuid.random(), eventId, null, eventValue)))
@@ -222,7 +223,7 @@ class CalendarServerTest {
         assertEquals(todo.title, calendar.todos.single().title)
         val calendarEvent = calendar.events.single()
         assertEquals(eventId, calendarEvent.eventId)
-        assertEquals(eventDate, calendarEvent.date)
+        assertEquals(LocalDate(2026, 12, 8), calendarEvent.date)
         val otherAccount = client.get(query) { bearerAuth("token-b") }
         val otherCalendar = Json.decodeFromString<CalendarSnapshot>(otherAccount.bodyAsText())
         assertTrue(otherCalendar.todos.isEmpty())

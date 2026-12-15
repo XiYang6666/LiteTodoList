@@ -11,6 +11,7 @@ import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventOccurrence
 import top.xiyang6666.lite_todo_list.core.model.occurrences
+import top.xiyang6666.lite_todo_list.core.model.originalTimes
 import top.xiyang6666.lite_todo_list.core.sync.EventResolver
 import top.xiyang6666.lite_todo_list.core.sync.ResolvedEvent
 import top.xiyang6666.lite_todo_list.core.sync.ResolvedEventRule
@@ -59,11 +60,17 @@ internal fun Event.timing(resolver: EventResolver, now: Instant, zone: TimeZone)
     val invalid = EventTiming(EventStatus.INVALID, null)
     val resolved = resolver.resolve(this)
     if (resolved.rules.size != rules.size) return invalid
-    return resolved.rules.mapNotNull { rule ->
-        val source = resolved.copy(rules = listOf(rule))
+    // Evaluate additions independently, including dates outside every original rule.
+    val extra = resolved.additionTimes.map { ResolvedEventRule.Once(it.date, it.literalSlot?.let(::listOf)) }
+    val timing = (resolved.rules + extra).mapIndexedNotNull { index, rule ->
+        val source = resolved.copy(rules = listOf(rule), additions = emptySet(),
+            exclusions = if (index < resolved.rules.size) exclusions else emptySet())
         val today = now.toLocalDateTime(if (rule.slots == null) zone else TimeZone.of(checkNotNull(zoneId))).date
         source.nearest(rule, today, now, zone)
-    }.representative() ?: invalid
+    }.representative()
+    return timing ?: if (exclusions.any { it in resolved.originalTimes(it.date) }) {
+        EventTiming(EventStatus.ENDED, null)
+    } else invalid
 }
 
 // Slots cannot cross midnight in their source calendar. Only expand one matching day at a time.

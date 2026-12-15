@@ -100,7 +100,13 @@ class LiteTodoListCore(
             }
             is RecordEdit.Schedule -> {
                 val resolver = EventResolver(sharedTimes())
-                require(edit.event.rules.all { resolver.resolve(it) != null }) { "共享时间已失效，请重新选择" }
+                // Existing exceptions may be inactive while their shared slot is unavailable.
+                val previous = (current as? RecordValue.Event)?.event?.additions.orEmpty()
+                require(edit.event.rules.all { resolver.resolve(it) != null } &&
+                    edit.event.additions.all { patch ->
+                        patch in previous || patch.slot == null || resolver.slot(patch.slot) != null
+                    }
+                ) { "共享时间已失效，请重新选择" }
                 save(id, RecordValue.Event(edit.event))
             }
             is RecordEdit.Template -> reviseTemplate(id, edit.template)

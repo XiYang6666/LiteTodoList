@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.conflict
 
+import top.xiyang6666.lite_todo_list.android.ui.editor.slotLabel
+import top.xiyang6666.lite_todo_list.core.model.FieldValue
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.sync.*
 
@@ -46,6 +48,14 @@ private fun RecordValue?.fields(): Map<String, Any?> = buildMap {
             put("分类", categoryId)
             put("时区", zoneId)
             rules.forEachIndexed { i, rule -> put("事件规则 ${i + 1}", rule) }
+            for (patch in exclusions + additions) {
+                val time = when (val slot = patch.slot) {
+                    null -> "全天"
+                    is FieldValue.Reference -> "关联时段 ${slot.id}"
+                    is FieldValue.Literal -> slot.value.slotLabel()
+                }
+                put("例外 ${patch.date} $time", if (patch in exclusions) "取消" else "额外添加")
+            }
         }
         is RecordValue.TodoTemplateHistory -> record.history.revisions.forEachIndexed { i, revision ->
             val prefix = "修订 ${i + 1} · "

@@ -380,6 +380,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 if (entry.item.description.isNotBlank()) Text(entry.item.description)
                 entry.item.zoneId?.let { Text("时区 $it") }
                 entry.item.rules.forEach { EventRuleSummary(it, agenda.resolver, showConditions = true) }
+                PatchList(agenda.resolver.resolve(entry.item))
             }
         }
         "templateHistory" -> if (agenda != null) {

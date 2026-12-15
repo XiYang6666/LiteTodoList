@@ -20,14 +20,27 @@ data class Event(
     val rules: List<EventRule>,
     val zoneId: String? = null,
     val categoryId: Uuid? = null,
+    val exclusions: Set<EventPatch> = emptySet(),
+    val additions: Set<EventPatch> = emptySet(),
 ) {
     init {
         require(rules.isNotEmpty()) { "An event needs at least one rule" }
-        require(zoneId != null || rules.none { it.daySchedule is EventDaySchedule.TimeSlots }) {
+        require(exclusions.none { it.slot is FieldValue.Reference }) { "Exclusions must use fixed times" }
+        require(exclusions.none { it in additions }) { "An occurrence cannot be both added and excluded" }
+        require(zoneId != null || (rules.none { it.daySchedule is EventDaySchedule.TimeSlots } &&
+            additions.none { it.slot != null })) {
             "A timed event needs a time zone"
         }
         zoneId?.let { TimeZone.of(it) }
     }
+}
+
+/** Event-local date and exact slot. A null slot identifies only the all-day occurrence. */
+@Serializable
+data class EventPatch(val date: LocalDate, val slot: FieldValue<DayTimeSlot>? = null) {
+    constructor(date: LocalDate, slot: DayTimeSlot) : this(date, FieldValue.Literal(slot))
+
+    val literalSlot get() = (slot as? FieldValue.Literal)?.value
 }
 
 @Serializable
