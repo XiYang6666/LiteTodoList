@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.FieldValue
-import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
 import kotlin.uuid.Uuid
 
 @Serializable

@@ -10,11 +10,11 @@ import top.xiyang6666.lite_todo_list.android.calendar.CalendarSettings
 import top.xiyang6666.lite_todo_list.android.calendar.DayTimeRange
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.sync.ClientState
-import top.xiyang6666.lite_todo_list.core.sync.JsonStateStore
+import top.xiyang6666.lite_todo_list.core.storage.JsonStateStore
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
 import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
 import top.xiyang6666.lite_todo_list.core.sync.SyncTransport
-import top.xiyang6666.lite_todo_list.core.sync.TextStateStorage
+import top.xiyang6666.lite_todo_list.core.storage.TextStateStorage
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection

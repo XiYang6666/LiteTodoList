@@ -3,8 +3,8 @@ package top.xiyang6666.lite_todo_list.core
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
-import top.xiyang6666.lite_todo_list.core.sync.SharedTime
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.SharedTime
 import kotlin.uuid.Uuid
 
 /** Only fields owned by the editor. History and completion state come from the current record. */

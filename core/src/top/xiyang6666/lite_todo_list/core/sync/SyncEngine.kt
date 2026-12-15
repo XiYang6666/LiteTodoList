@@ -1,6 +1,7 @@
 package top.xiyang6666.lite_todo_list.core.sync
 
 import kotlin.uuid.Uuid
+import top.xiyang6666.lite_todo_list.core.storage.StateStore
 
 internal class SyncEngine(private val store: StateStore<ClientState>) {
     fun synchronize(workspaceId: Uuid, transport: SyncTransport) {

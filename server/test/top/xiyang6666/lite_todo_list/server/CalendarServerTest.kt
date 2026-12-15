@@ -34,9 +34,9 @@ import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateRevision
 import top.xiyang6666.lite_todo_list.core.sync.CalendarSnapshot
-import top.xiyang6666.lite_todo_list.core.sync.MemoryStateStore
+import top.xiyang6666.lite_todo_list.core.storage.MemoryStateStore
 import top.xiyang6666.lite_todo_list.core.sync.OperationResult
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
 import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
@@ -52,7 +52,7 @@ class CalendarServerTest {
     fun concurrentFirstProbesPersistOneIdentityEvenWithoutRecords() {
         val directory = java.nio.file.Files.createTempDirectory("workspace-identity")
         val file = directory.resolve("state.json")
-        fun open() = SyncServer(top.xiyang6666.lite_todo_list.core.sync.JsonStateStore(
+        fun open() = SyncServer(top.xiyang6666.lite_todo_list.core.storage.JsonStateStore(
             AtomicFileStateStorage(file), ServerState.serializer(), ServerState()))
         val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
         try {

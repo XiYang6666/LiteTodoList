@@ -6,8 +6,8 @@ import kotlinx.datetime.TimeZone
 import top.xiyang6666.lite_todo_list.android.calendar.CalendarSelection
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.*
-import top.xiyang6666.lite_todo_list.core.sync.EventResolver
-import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
+import top.xiyang6666.lite_todo_list.core.record.EventResolver
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

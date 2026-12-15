@@ -1,6 +1,6 @@
 package top.xiyang6666.lite_todo_list.server
 
-import top.xiyang6666.lite_todo_list.core.sync.TextStateStorage
+import top.xiyang6666.lite_todo_list.core.storage.TextStateStorage
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files

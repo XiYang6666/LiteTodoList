@@ -12,9 +12,9 @@ import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventOccurrence
 import top.xiyang6666.lite_todo_list.core.model.occurrences
 import top.xiyang6666.lite_todo_list.core.model.originalTimes
-import top.xiyang6666.lite_todo_list.core.sync.EventResolver
-import top.xiyang6666.lite_todo_list.core.sync.ResolvedEvent
-import top.xiyang6666.lite_todo_list.core.sync.ResolvedEventRule
+import top.xiyang6666.lite_todo_list.core.record.EventResolver
+import top.xiyang6666.lite_todo_list.core.record.ResolvedEvent
+import top.xiyang6666.lite_todo_list.core.record.ResolvedEventRule
 import kotlin.time.Instant
 
 internal enum class EventStatus(val label: String) {

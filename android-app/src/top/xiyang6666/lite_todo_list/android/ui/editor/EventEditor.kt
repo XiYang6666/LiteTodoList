@@ -57,10 +57,10 @@ import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
-import top.xiyang6666.lite_todo_list.core.sync.EventResolver
-import top.xiyang6666.lite_todo_list.core.sync.ResolvedEvent
-import top.xiyang6666.lite_todo_list.core.sync.ResolvedEventRule
-import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
+import top.xiyang6666.lite_todo_list.core.record.EventResolver
+import top.xiyang6666.lite_todo_list.core.record.ResolvedEvent
+import top.xiyang6666.lite_todo_list.core.record.ResolvedEventRule
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
 
 private fun EventTiming.summary(agenda: Agenda): String {
     if (status == EventStatus.ENDED && time == null) return "全部场次已取消"

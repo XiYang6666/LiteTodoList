@@ -1,6 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
-import top.xiyang6666.lite_todo_list.core.sync.SharedTime
+import top.xiyang6666.lite_todo_list.core.record.SharedTime
 import top.xiyang6666.lite_todo_list.android.agenda.CalendarPeriods
 import android.app.Application
 import android.content.pm.PackageManager
@@ -40,7 +40,7 @@ import top.xiyang6666.lite_todo_list.android.data.SYNC_LOG
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.RecordEdit
 import top.xiyang6666.lite_todo_list.core.EditResult
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import top.xiyang6666.lite_todo_list.android.ui.editor.message
 import top.xiyang6666.lite_todo_list.core.model.DeadlineResolution
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory

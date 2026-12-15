@@ -19,7 +19,11 @@ import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
 import top.xiyang6666.lite_todo_list.android.ui.components.*
 import top.xiyang6666.lite_todo_list.core.model.*
-import top.xiyang6666.lite_todo_list.core.sync.*
+import top.xiyang6666.lite_todo_list.core.record.ResolvedEventRule
+import top.xiyang6666.lite_todo_list.core.record.SharedDateRange
+import top.xiyang6666.lite_todo_list.core.record.SharedRecurrence
+import top.xiyang6666.lite_todo_list.core.record.SharedTime
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
 import kotlin.uuid.Uuid
 
 

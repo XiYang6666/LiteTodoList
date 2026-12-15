@@ -13,7 +13,7 @@ import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceConditionGroup
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
-import top.xiyang6666.lite_todo_list.core.sync.EventResolver
+import top.xiyang6666.lite_todo_list.core.record.EventResolver
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

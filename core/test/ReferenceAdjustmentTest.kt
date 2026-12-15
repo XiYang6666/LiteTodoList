@@ -5,7 +5,10 @@ import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.core.model.*
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition.Exclude
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition.Include
-import top.xiyang6666.lite_todo_list.core.sync.*
+import top.xiyang6666.lite_todo_list.core.record.EventResolver
+import top.xiyang6666.lite_todo_list.core.record.SharedDateRange
+import top.xiyang6666.lite_todo_list.core.record.SharedRecurrence
+import top.xiyang6666.lite_todo_list.core.record.references
 import kotlin.test.*
 import kotlin.uuid.Uuid
 

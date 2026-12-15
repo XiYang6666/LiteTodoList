@@ -2,7 +2,7 @@ package top.xiyang6666.lite_todo_list.android.ui.conflict
 
 import kotlinx.datetime.LocalDate
 import top.xiyang6666.lite_todo_list.core.model.*
-import top.xiyang6666.lite_todo_list.core.sync.*
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import kotlin.test.*
 import kotlin.time.Instant
 import kotlin.uuid.Uuid

@@ -4,8 +4,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
-import top.xiyang6666.lite_todo_list.core.sync.SharedDateRange
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.SharedDateRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Instant

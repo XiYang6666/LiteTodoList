@@ -5,9 +5,9 @@ import top.xiyang6666.lite_todo_list.android.agenda.*
 import top.xiyang6666.lite_todo_list.android.calendar.CalendarSelection
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.android.ui.editor.*
-import top.xiyang6666.lite_todo_list.core.sync.SharedDateRange
-import top.xiyang6666.lite_todo_list.core.sync.SharedRecurrence
-import top.xiyang6666.lite_todo_list.core.sync.SharedTimeResolver
+import top.xiyang6666.lite_todo_list.core.record.SharedDateRange
+import top.xiyang6666.lite_todo_list.core.record.SharedRecurrence
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeResolver
 import kotlin.uuid.Uuid
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDate

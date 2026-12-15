@@ -21,6 +21,8 @@ import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.query.*
 import top.xiyang6666.lite_todo_list.core.record.*
+import top.xiyang6666.lite_todo_list.core.storage.MemoryStateStore
+import top.xiyang6666.lite_todo_list.core.storage.StateStore
 import top.xiyang6666.lite_todo_list.core.sync.*
 
 /** Use one store per device and authenticated account. Serialize calls to synchronize. */

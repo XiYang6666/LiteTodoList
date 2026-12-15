@@ -19,11 +19,11 @@ import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.sync.ClientState
-import top.xiyang6666.lite_todo_list.core.sync.JsonStateStore
+import top.xiyang6666.lite_todo_list.core.storage.JsonStateStore
 import top.xiyang6666.lite_todo_list.core.sync.OperationResult
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
-import top.xiyang6666.lite_todo_list.core.sync.TextStateStorage
+import top.xiyang6666.lite_todo_list.core.storage.TextStateStorage
 import top.xiyang6666.lite_todo_list.core.sync.VersionedRecord
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -1,10 +1,11 @@
-package top.xiyang6666.lite_todo_list.core.sync
+package top.xiyang6666.lite_todo_list.core.record
 
+import kotlin.uuid.Uuid
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import top.xiyang6666.lite_todo_list.core.model.*
-import kotlin.uuid.Uuid
 
 @Serializable
 sealed interface SharedTime : RecordValue {
@@ -13,6 +14,7 @@ sealed interface SharedTime : RecordValue {
 }
 
 @Serializable
+@SerialName("top.xiyang6666.lite_todo_list.core.sync.SharedDateRange")
 data class SharedDateRange(
     override val name: String,
     @Serializable(with = LocalDateRangeSerializer::class) val value: LocalDateRange,
@@ -22,6 +24,7 @@ data class SharedDateRange(
 }
 
 @Serializable
+@SerialName("top.xiyang6666.lite_todo_list.core.sync.SharedRecurrence")
 data class SharedRecurrence(
     override val name: String,
     val value: Recurrence,
@@ -34,6 +37,7 @@ data class SharedRecurrence(
 }
 
 @Serializable
+@SerialName("top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot")
 data class SharedTimeSlot(
     override val name: String,
     val value: DayTimeSlot,

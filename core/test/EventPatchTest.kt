@@ -6,7 +6,10 @@ import top.xiyang6666.lite_todo_list.core.EditResult
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.RecordEdit
 import top.xiyang6666.lite_todo_list.core.model.*
-import top.xiyang6666.lite_todo_list.core.sync.*
+import top.xiyang6666.lite_todo_list.core.record.EventResolver
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
+import top.xiyang6666.lite_todo_list.core.record.references
 import kotlin.test.*
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant

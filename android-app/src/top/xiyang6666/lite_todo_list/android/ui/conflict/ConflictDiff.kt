@@ -3,7 +3,11 @@ package top.xiyang6666.lite_todo_list.android.ui.conflict
 import top.xiyang6666.lite_todo_list.android.ui.editor.slotLabel
 import top.xiyang6666.lite_todo_list.core.model.FieldValue
 import top.xiyang6666.lite_todo_list.core.model.Todo
-import top.xiyang6666.lite_todo_list.core.sync.*
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.SharedDateRange
+import top.xiyang6666.lite_todo_list.core.record.SharedRecurrence
+import top.xiyang6666.lite_todo_list.core.record.SharedTime
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
 
 internal data class Difference(val label: String, val local: Any?, val remote: Any?) {
     val changed get() = local != remote

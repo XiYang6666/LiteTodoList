@@ -1,4 +1,4 @@
-package top.xiyang6666.lite_todo_list.core.sync
+package top.xiyang6666.lite_todo_list.core.storage
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json

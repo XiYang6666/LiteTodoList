@@ -1,10 +1,11 @@
 package top.xiyang6666.lite_todo_list.core.sync
 
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 
 @Serializable
 data class ClientState(

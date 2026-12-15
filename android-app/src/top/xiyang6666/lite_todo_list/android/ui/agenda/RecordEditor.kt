@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
 import top.xiyang6666.lite_todo_list.core.EditResult
 import top.xiyang6666.lite_todo_list.core.RecordEdit
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import kotlin.uuid.Uuid
 
 // New shared times can be prefilled from an event or a copy without an existing record.

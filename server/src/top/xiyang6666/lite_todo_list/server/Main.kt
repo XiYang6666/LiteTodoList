@@ -4,7 +4,7 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import java.nio.file.Path
 import java.security.MessageDigest
-import top.xiyang6666.lite_todo_list.core.sync.JsonStateStore
+import top.xiyang6666.lite_todo_list.core.storage.JsonStateStore
 
 fun main() {
     val host = System.getenv("LITE_TODO_HOST") ?: "127.0.0.1"

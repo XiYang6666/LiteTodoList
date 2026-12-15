@@ -22,7 +22,7 @@ import top.xiyang6666.lite_todo_list.android.ui.editor.DeadlineDraft
 import top.xiyang6666.lite_todo_list.android.ui.editor.PublicationRuleSummary
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
-import top.xiyang6666.lite_todo_list.core.sync.SharedTimeResolver
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeResolver
 
 internal fun TodoTemplateHistory.changeLabel(index: Int): String {
     val template = revisions[index].template ?: return "停用"

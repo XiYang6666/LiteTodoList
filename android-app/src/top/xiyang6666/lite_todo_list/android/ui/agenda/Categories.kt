@@ -23,7 +23,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import top.xiyang6666.lite_todo_list.core.RecordEdit
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 
 internal val LocalCategories = compositionLocalOf<Map<Uuid, Category>>(referentialEqualityPolicy()) { emptyMap() }
 

@@ -13,8 +13,8 @@ import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
-import top.xiyang6666.lite_todo_list.core.sync.MemoryStateStore
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.storage.MemoryStateStore
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
 import top.xiyang6666.lite_todo_list.core.sync.SyncTransport

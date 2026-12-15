@@ -10,6 +10,7 @@ import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrence
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
 import top.xiyang6666.lite_todo_list.core.record.visibleItems
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import top.xiyang6666.lite_todo_list.core.sync.*
 
 internal fun ClientState.todos(): List<Item<Todo>> = visibleItems().mapNotNull { (value, meta) ->

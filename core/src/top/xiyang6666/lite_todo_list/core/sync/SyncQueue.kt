@@ -2,7 +2,14 @@ package top.xiyang6666.lite_todo_list.core.sync
 
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.SharedDateRange
+import top.xiyang6666.lite_todo_list.core.record.SharedRecurrence
+import top.xiyang6666.lite_todo_list.core.record.SharedTime
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
+import top.xiyang6666.lite_todo_list.core.record.references
 import top.xiyang6666.lite_todo_list.core.record.visibleItems
+import top.xiyang6666.lite_todo_list.core.record.withSharedTime
 
 internal fun ClientState.nextUploadIndex(): Int {
     val blocked = pending.filter { it.conflicted }.mapTo(mutableSetOf()) { it.operation.key }

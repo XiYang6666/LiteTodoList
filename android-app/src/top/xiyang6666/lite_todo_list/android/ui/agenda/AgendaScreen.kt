@@ -47,7 +47,7 @@ import top.xiyang6666.lite_todo_list.core.model.Category
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.sync.CalendarEvent
 import top.xiyang6666.lite_todo_list.core.sync.CalendarTodo
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import kotlin.time.Instant
 import top.xiyang6666.lite_todo_list.android.ui.conflict.ConflictDialog
 import kotlin.uuid.Uuid

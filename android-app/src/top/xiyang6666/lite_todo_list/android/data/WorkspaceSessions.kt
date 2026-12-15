@@ -5,8 +5,8 @@ import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.sync.ClientState
 import top.xiyang6666.lite_todo_list.core.sync.LocalSyncSummary
-import top.xiyang6666.lite_todo_list.core.sync.StateStore
-import top.xiyang6666.lite_todo_list.core.sync.TextStateStorage
+import top.xiyang6666.lite_todo_list.core.storage.StateStore
+import top.xiyang6666.lite_todo_list.core.storage.TextStateStorage
 import top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch
 import kotlin.uuid.Uuid
 

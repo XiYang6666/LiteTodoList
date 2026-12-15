@@ -1,46 +1,13 @@
 package top.xiyang6666.lite_todo_list.core.sync
 
-import kotlinx.datetime.TimeZone
-import top.xiyang6666.lite_todo_list.core.model.Category as CategoryModel
-import kotlinx.serialization.Serializable
-import top.xiyang6666.lite_todo_list.core.model.Event as EventModel
-import top.xiyang6666.lite_todo_list.core.model.Todo as TodoModel
-import top.xiyang6666.lite_todo_list.core.model.TodoOccurrence as TodoOccurrenceModel
-import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
-import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory as TodoTemplateHistoryModel
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
-
-@Serializable
-sealed interface RecordValue {
-    @Serializable
-    data class Category(val category: CategoryModel) : RecordValue
-
-    @Serializable
-    data class CategoryOrder(val categoryIds: List<Uuid>) : RecordValue {
-        init {
-            require(categoryIds.distinct().size == categoryIds.size)
-            require(SETTINGS_ID !in categoryIds && CATEGORY_ORDER_ID !in categoryIds)
-        }
-    }
-
-    @Serializable
-    data class Todo(val todo: TodoModel) : RecordValue
-
-    @Serializable
-    data class Event(val event: EventModel) : RecordValue
-
-    @Serializable
-    data class TodoTemplateHistory(val history: TodoTemplateHistoryModel) : RecordValue
-
-    @Serializable
-    data class TodoOccurrence(val occurrence: TodoOccurrenceModel) : RecordValue
-
-    @Serializable
-    data class Settings(val defaultZoneId: String) : RecordValue {
-        init { TimeZone.of(defaultZoneId) }
-    }
-}
+import kotlinx.serialization.Serializable
+import top.xiyang6666.lite_todo_list.core.record.CATEGORY_ORDER_ID
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.SETTINGS_ID
+import top.xiyang6666.lite_todo_list.core.record.SharedTime
+import top.xiyang6666.lite_todo_list.core.record.recordKey
 
 @Serializable
 data class VersionedRecord(
@@ -100,11 +67,3 @@ sealed interface OperationResult {
 fun interface SyncTransport {
     fun exchange(request: SyncRequest): SyncResponse
 }
-
-internal val CATEGORY_ORDER_ID = Uuid.parse("ffffffff-ffff-ffff-ffff-ffffffffffff")
-internal val SETTINGS_ID: Uuid = Uuid.NIL
-
-internal fun TodoOccurrenceId.recordKey(): String = "$templateId/$publishAt"
-
-private fun recordKey(id: Uuid, value: RecordValue?): String =
-    (value as? RecordValue.TodoOccurrence)?.occurrence?.id?.recordKey() ?: id.toString()

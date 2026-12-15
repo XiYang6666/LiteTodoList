@@ -1,15 +1,15 @@
 package top.xiyang6666.lite_todo_list.server
 
-import top.xiyang6666.lite_todo_list.core.sync.SharedTime
-import top.xiyang6666.lite_todo_list.core.sync.withSharedTime
-import top.xiyang6666.lite_todo_list.core.sync.SharedTimeResolver
+import top.xiyang6666.lite_todo_list.core.record.SharedTime
+import top.xiyang6666.lite_todo_list.core.record.withSharedTime
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeResolver
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import top.xiyang6666.lite_todo_list.core.sync.CalendarSnapshot
 import top.xiyang6666.lite_todo_list.core.sync.OperationResult
-import top.xiyang6666.lite_todo_list.core.sync.RecordValue
-import top.xiyang6666.lite_todo_list.core.sync.StateStore
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
+import top.xiyang6666.lite_todo_list.core.storage.StateStore
 import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
 import top.xiyang6666.lite_todo_list.core.sync.SyncResponse

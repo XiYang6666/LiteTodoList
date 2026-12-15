@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.core.sync
 
+import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import top.xiyang6666.lite_todo_list.core.record.visibleValue
 
 internal fun ClientState.applyResponse(operation: SyncOperation?, response: SyncResponse): ClientState {

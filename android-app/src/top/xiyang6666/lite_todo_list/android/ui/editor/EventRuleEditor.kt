@@ -15,7 +15,7 @@ import top.xiyang6666.lite_todo_list.android.agenda.Agenda
 import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaViewModel
 import top.xiyang6666.lite_todo_list.android.ui.components.*
 import top.xiyang6666.lite_todo_list.core.model.*
-import top.xiyang6666.lite_todo_list.core.sync.*
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
 
 @Composable
 internal fun TimeSlotEditor(

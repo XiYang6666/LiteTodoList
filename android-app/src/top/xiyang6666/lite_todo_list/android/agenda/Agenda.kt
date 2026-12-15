@@ -7,7 +7,7 @@ import top.xiyang6666.lite_todo_list.android.calendar.CalendarMode
 import top.xiyang6666.lite_todo_list.core.sync.projectCalendarEvents
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
-import top.xiyang6666.lite_todo_list.core.sync.EventResolver
+import top.xiyang6666.lite_todo_list.core.record.EventResolver
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone

@@ -1,7 +1,8 @@
 package top.xiyang6666.lite_todo_list.core.model
 
 import kotlinx.datetime.DateTimeUnit
-import top.xiyang6666.lite_todo_list.core.sync.*
+import top.xiyang6666.lite_todo_list.core.record.EventResolver
+import top.xiyang6666.lite_todo_list.core.record.ResolvedEvent
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.LocalDateTime

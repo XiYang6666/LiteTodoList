@@ -17,8 +17,8 @@ import top.xiyang6666.lite_todo_list.android.ui.components.DateField
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorBlock
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorError
 import top.xiyang6666.lite_todo_list.core.model.*
-import top.xiyang6666.lite_todo_list.core.sync.ResolvedEvent
-import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
+import top.xiyang6666.lite_todo_list.core.record.ResolvedEvent
+import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
 
 @Serializable
 internal data class PatchDraft(
