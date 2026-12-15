@@ -144,7 +144,17 @@ private fun FieldValueText(value: Any?, zone: TimeZone) {
             }
             if (value is EventRule.Recurring) FieldValueText(value.recurrence, zone)
         }
-        is FieldValue.Reference -> Text("共享时间引用 · ${value.id}")
+        is FieldValue.Reference<*> -> {
+            Text("共享时间引用 · ${value.id}")
+            when (val adjustment = value.adjustment) {
+                is Adjustment.DateRange -> {
+                    adjustment.startLimit?.let { Text("不早于 ${it.shortLabel()}") }
+                    adjustment.endLimit?.let { Text("不晚于 ${it.shortLabel()}") }
+                }
+                is Adjustment.Repeat -> RecurrenceSummary(adjustment.rule, true)
+                null -> Unit
+            }
+        }
         is FieldValue.Literal<*> -> FieldValueText(value.value, zone)
         else -> Text(value.toString())
     }

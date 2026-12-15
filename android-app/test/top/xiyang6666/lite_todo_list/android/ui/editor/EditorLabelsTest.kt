@@ -21,6 +21,13 @@ import kotlin.time.Instant
 
 class EditorLabelsTest {
     @Test
+    fun boundaryLabelsKeepTheYearForDatesOutsideTheCurrentYear() {
+        val today = LocalDate(2026, 12, 15)
+        assertEquals("12/15", today.boundaryLabel(today))
+        assertEquals("2027/1/2", LocalDate(2027, 1, 2).boundaryLabel(today))
+    }
+
+    @Test
     fun monthDayEditorAndSummaryShareLabelsWithoutChangingDraftEncoding() {
         val selector = DateSelector.MonthDaysOfYear(setOf(Month.FEBRUARY to 29))
         val fields = SelectorFields.from(selector)

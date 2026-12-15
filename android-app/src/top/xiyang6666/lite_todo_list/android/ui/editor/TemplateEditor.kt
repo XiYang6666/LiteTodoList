@@ -138,7 +138,7 @@ internal fun TemplateEditor(
                 Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.time_zone)) }, singleLine = true, isError = errorField == "zone")
             EditorError(stringResource(R.string.invalid_zone).takeIf { errorField == "zone" })
             rules.forEachIndexed { ruleIndex, rule ->
-                RuleCard(stringResource(R.string.publication_rule), edit = { editing = ruleIndex }, duplicate = agenda.resolver.snapshot(rule)?.let { resolved -> {
+                RuleCard(stringResource(R.string.publication_rule), edit = { editing = ruleIndex }, duplicate = agenda.resolver.snapshot(rule)?.takeUnless { it.dates.isEmpty() }?.let { resolved -> {
                     seed = Json.encodeToString(TodoPublicationRule(resolved.dates, resolved.repeat, resolved.times))
                     editing = rules.size
                 } }, remove = {
@@ -170,7 +170,7 @@ internal fun PublicationRuleSummary(rule: TodoPublicationRule, showConditions: B
     Text(rule.times.sorted().joinToString("、"), style = MaterialTheme.typography.bodyMedium)
     if (repeat == null) EditorError("重复规则不可用") else {
         RecurrenceSummary(repeat, showConditions)
-        if (showConditions) IntervalHint(repeat, dates?.start)
+        if (showConditions) IntervalHint(repeat, if (resolver == null) rule.baseDates.start else resolver.baseDates(rule.dateRange)?.start)
     }
     LinkedFieldLabel(rule.recurrence, resolver, TimeKind.REPEAT)
 }

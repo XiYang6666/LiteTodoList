@@ -68,7 +68,7 @@ internal fun Agenda.choices(kind: TimeKind, source: TimeSource): List<TimeChoice
             template.rules.forEachIndexed { i, rule ->
                 val name = "${template.title} · 发布规则 ${i + 1}"
                 when (kind) {
-                    TimeKind.DATES -> resolver.dates(rule.dateRange)?.let { add(TimeChoice(null, SharedDateRange(name, it))) }
+                    TimeKind.DATES -> resolver.dates(rule.dateRange)?.takeUnless { it.isEmpty() }?.let { add(TimeChoice(null, SharedDateRange(name, it))) }
                     TimeKind.REPEAT -> resolver.recurrence(rule.recurrence)?.let { add(TimeChoice(null, SharedRecurrence(name, it))) }
                     TimeKind.SLOT -> Unit
                 }
@@ -78,7 +78,7 @@ internal fun Agenda.choices(kind: TimeKind, source: TimeSource): List<TimeChoice
         for (entry in eventDefinitions) entry.item.rules.forEachIndexed { i, rule ->
             val name = "${entry.item.title} · 事件规则 ${i + 1}"
             when (kind) {
-                TimeKind.DATES -> if (rule is EventRule.Recurring) resolver.dates(rule.dateRange)?.let { add(TimeChoice(null, SharedDateRange(name, it))) }
+                TimeKind.DATES -> if (rule is EventRule.Recurring) resolver.dates(rule.dateRange)?.takeUnless { it.isEmpty() }?.let { add(TimeChoice(null, SharedDateRange(name, it))) }
                 TimeKind.REPEAT -> if (rule is EventRule.Recurring) resolver.recurrence(rule.recurrence)?.let { add(TimeChoice(null, SharedRecurrence(name, it))) }
                 TimeKind.SLOT -> (rule.daySchedule as? EventDaySchedule.TimeSlots)?.slots?.forEach { field ->
                     resolver.slot(field)?.let { add(TimeChoice(null, SharedTimeSlot(name, it))) }
@@ -184,7 +184,7 @@ internal fun CopyRulePicker(agenda: Agenda, close: () -> Unit, copy: (EventRule)
             for (entry in matches) {
                 EditorBlock(entry.item.title) {
                     entry.item.rules.forEachIndexed { index, source ->
-                        val value = agenda.resolver.resolve(source)
+                        val value = agenda.resolver.resolve(source)?.takeUnless { it is ResolvedEventRule.Recurring && it.dateRange.isEmpty() }
                         OutlinedCard(onClick = { selected = Json.encodeToString<EventRule>(value!!.literal()) },
                             enabled = value != null, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp)) {

@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Month
+import kotlinx.datetime.LocalDate
 import top.xiyang6666.lite_todo_list.android.ui.components.BoundedNumberDialog
 import top.xiyang6666.lite_todo_list.android.ui.components.ChoiceDropdown
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorForm
@@ -59,9 +60,10 @@ internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrenc
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text("条件组 ${groupIndex + 1}", style = MaterialTheme.typography.titleSmall)
-                    group.conditions.forEachIndexed { conditionIndex, condition ->
+                    group.conditions.forEachIndexed conditionRow@{ conditionIndex, condition ->
                         HorizontalDivider(Modifier.padding(top = 4.dp))
                         ConditionSummary(condition)
+                        if (condition.selector == DateSelector.Base) return@conditionRow
                         Row {
                             TextButton(onClick = { edit(groupIndex, conditionIndex) }) { Text("编辑条件") }
                             if (group.conditions.size > 1) TextButton(onClick = {
@@ -74,7 +76,7 @@ internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrenc
                     }
                     Row {
                         TextButton(onClick = { edit(groupIndex) }) { Text("添加条件") }
-                        if (groups.size > 1) TextButton(onClick = {
+                        if (groups.size > 1 && group.conditions.first().selector != DateSelector.Base) TextButton(onClick = {
                             update(Recurrence(groups.filterIndexed { i, _ -> i != groupIndex }))
                         }) { Text("移除条件组") }
                     }
@@ -86,6 +88,7 @@ internal fun AdvancedRecurrenceEditor(recurrence: Recurrence, update: (Recurrenc
 }
 
 internal enum class SelectorKind(val label: String, val subtitle: String, val hint: String = subtitle) {
+    DATES("指定日期", "例如 2026-12-19，多个日期用逗号分隔"),
     ALWAYS("任意日期", "范围内每一天都符合这条条件"),
     EVERY("固定间隔", "每隔 2 周", "从规则开始日期起算"),
     WEEKDAY("星期几", "每周一和周五"),
@@ -110,6 +113,13 @@ internal data class SelectorFields(
     val weekdays: Set<DayOfWeek> = emptySet(),
 ) {
     fun toSelector(): DateSelector = when (kind) {
+        SelectorKind.DATES -> DateSelector.Dates(tokens().map {
+            try {
+                LocalDate.parse(it)
+            } catch (_: IllegalArgumentException) {
+                throw IllegalArgumentException("请按 2026-12-19 格式填写有效日期")
+            }
+        }.toSet())
         SelectorKind.ALWAYS -> DateSelector.Always
         SelectorKind.EVERY -> {
             val count = values.trim().toIntOrNull()
@@ -158,6 +168,8 @@ internal data class SelectorFields(
 
         fun from(selector: DateSelector?): SelectorFields = when (selector) {
             null -> SelectorFields()
+            DateSelector.Base -> error("关联条件不可单独编辑")
+            is DateSelector.Dates -> SelectorFields(SelectorKind.DATES, selector.dates.sorted().joinToString())
             DateSelector.Always -> SelectorFields(SelectorKind.ALWAYS)
             is DateSelector.Every -> SelectorFields(
                 SelectorKind.EVERY,
@@ -231,6 +243,8 @@ private fun RecurrenceConditionEditor(
                     }
                 }
                 when (kind) {
+                    SelectorKind.DATES -> OutlinedTextField(values, { values = it; error = null },
+                        label = { Text(kind.label) }, supportingText = { Text(kind.hint) })
                     SelectorKind.ALWAYS -> Unit
                     SelectorKind.WEEKDAY -> WeekdayPicker(weekdays.decodeWeekdays()) { weekdays = it.encodeWeekdays() }
                     SelectorKind.MONTH_DAY -> RecurringNumberField(kind.label, 1..31, values, { "$it 日" }) {
@@ -375,9 +389,15 @@ private fun Frequency.label(): String = when (this) {
 @Composable
 internal fun ConditionSummary(condition: RecurrenceCondition) {
     val selector = condition.selector
+    if (selector == DateSelector.Base) {
+        Text("包含关联的重复规则", style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     @Suppress("DestructuringDeclaration")
     val fields = SelectorFields.from(selector)
     val subtitle = when (selector) {
+        DateSelector.Base -> error("关联条件不可单独编辑")
+        is DateSelector.Dates -> fields.values
         DateSelector.Always -> fields.kind.subtitle
         is DateSelector.Every -> "每隔 ${selector.interval} ${selector.frequency.label()}，从规则开始日期起算"
         is DateSelector.DaysOfWeek -> selector.days.sorted().joinToString("、") { it.label() }

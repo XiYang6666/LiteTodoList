@@ -53,6 +53,7 @@ import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.sync.EventResolver
+import top.xiyang6666.lite_todo_list.core.sync.ResolvedEventRule
 import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
 
 internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) -> Unit) {
@@ -163,6 +164,7 @@ internal fun EventEditor(
             }
             rules.forEachIndexed { ruleIndex, rule ->
                 val resolved = agenda.resolver.resolve(rule)
+                    ?.takeUnless { it is ResolvedEventRule.Recurring && it.dateRange.isEmpty() }
                 RuleCard(stringResource(R.string.event_rule), edit = { editing = ruleIndex }, duplicate = resolved?.let { { duplicate(it.literal()) } }, remove = {
                     rulesJson = Json.encodeToString(rules.filterIndexed { i, _ -> i != ruleIndex })
                     errorField = null
@@ -208,7 +210,7 @@ internal fun EventRuleSummary(rule: EventRule, resolver: EventResolver, showCond
         if (recurrence == null) EditorError("重复规则不可用")
         else {
             RecurrenceSummary(recurrence, showConditions)
-            if (showConditions) IntervalHint(recurrence, resolver.dates(rule.dateRange)?.start)
+            if (showConditions) IntervalHint(recurrence, resolver.baseDates(rule.dateRange)?.start)
         }
         LinkedFieldLabel(rule.recurrence, resolver, TimeKind.REPEAT)
     }

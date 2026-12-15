@@ -20,6 +20,7 @@ class AdvancedRecurrenceEditorTest {
     fun allCoreSelectorTypesRoundTripThroughEditableFields() {
         val selectors = listOf(
             DateSelector.Always,
+            DateSelector.Dates(setOf(LocalDate(2026, 12, 19), LocalDate(2026, 12, 23))),
             DateSelector.Every(2, Frequency.WEEK),
             DateSelector.Every(Int.MAX_VALUE, Frequency.DAY),
             DateSelector.DaysOfWeek(setOf(DayOfWeek.FRIDAY, DayOfWeek.MONDAY)),

@@ -72,18 +72,21 @@ data class TodoPublicationRule(
     constructor(dateRange: LocalDateRange, recurrence: Recurrence, times: Set<LocalTime>) :
         this(FieldValue.Literal(dateRange), FieldValue.Literal(recurrence), times)
 
-    val dates get() = (dateRange as? FieldValue.Literal)?.value ?: requireNotNull(linkedDates)
-    val repeat get() = (recurrence as? FieldValue.Literal)?.value ?: requireNotNull(linkedRepeat)
+    val baseDates get() = (dateRange as? FieldValue.Literal)?.value ?: requireNotNull(linkedDates)
+    val dates get() = dateRange.adjustedDates(baseDates)
+    val repeat get() = recurrence.adjustedRepeat((recurrence as? FieldValue.Literal)?.value ?: requireNotNull(linkedRepeat))
 
     init {
         require(dateRange !is FieldValue.Literal || !dateRange.value.isEmpty())
+        (recurrence as? FieldValue.Literal)?.value?.requireStandalone()
+        linkedRepeat?.requireStandalone()
         require(linkedDates == null || !linkedDates.isEmpty())
         require(times.isNotEmpty()) { "A publication rule needs at least one time" }
     }
 
     internal fun publications(dates: LocalDateRange, zone: TimeZone): Sequence<Pair<LocalDate, Instant>> = sequence {
         val orderedTimes = times.sorted()
-        for (date in repeat.matchingDates(this@TodoPublicationRule.dates, dates)) {
+        for (date in repeat.matchingDates(this@TodoPublicationRule.dates, dates, baseDates.start)) {
             for (time in orderedTimes) {
                 val instant = LocalDateTime(date, time).scheduledInstant(zone) ?: continue
                 yield(date to instant)

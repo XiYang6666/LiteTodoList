@@ -8,6 +8,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -76,6 +77,18 @@ internal fun ScheduleRuleForm(
     var draft by rememberSaveable(stateSaver = datesSaver) { mutableStateOf(initialDates) }
     var rangeId by rememberSaveable { mutableStateOf(datesField?.link()) }
     var repeatId by rememberSaveable { mutableStateOf(repeatField?.link()) }
+    val limits = (datesField as? FieldValue.Reference)?.adjustment as? Adjustment.DateRange
+    var start by rememberSaveable { mutableStateOf(limits?.startLimit?.toString()) }
+    var end by rememberSaveable { mutableStateOf(limits?.endLimit?.toString()) }
+    val bounds = if (start == null && end == null) null else
+        Adjustment.DateRange(start?.let { LocalDate.parse(it) }, end?.let { LocalDate.parse(it) })
+    var adjustmentJson by rememberSaveable {
+        val initial = (repeatField as? FieldValue.Reference)?.adjustment as? Adjustment.Repeat
+        mutableStateOf(initial?.let { Json.encodeToString(it.rule) })
+    }
+    val adjustment = remember(adjustmentJson) {
+        adjustmentJson?.let { Adjustment.Repeat(Json.decodeFromString<Recurrence>(it)) }
+    }
     var repeatSeed by rememberSaveable { mutableStateOf(repeatField?.let(resolver::recurrence)?.let { Json.encodeToString(it) }) }
     var revision by rememberSaveable { mutableIntStateOf(0) }
     val repeat = key(revision) { rememberRepeatDraft(repeatSeed?.let { Json.decodeFromString<Recurrence>(it) }) }
@@ -89,6 +102,8 @@ internal fun ScheduleRuleForm(
     fun lookup(id: String?): SharedTime? = id?.let { resolver.library[Uuid.parse(it)] ?: extra[it] }
     val range = lookup(rangeId) as? SharedDateRange
     val pattern = lookup(repeatId) as? SharedRecurrence
+    val effectiveDates = range?.value?.let { bounds?.applyTo(it) ?: it }
+    val effectiveRepeat = pattern?.value?.let { adjustment?.applyTo(it) ?: it }
     fun choose(destination: PickerTarget) {
         targetJson = Json.encodeToString(destination)
     }
@@ -103,12 +118,17 @@ internal fun ScheduleRuleForm(
                 val dates = (choice.time as SharedDateRange).value
                 draft = draft.copy(from = dates.start.toString(), through = dates.endInclusive.toString())
                 rangeId = choice.id?.toString()
+                if (rangeId == null) {
+                    start = null
+                    end = null
+                }
             }
             PickerTarget.Recurrence -> {
                 val choice = choices.single()
                 repeatSeed = Json.encodeToString((choice.time as SharedRecurrence).value)
                 revision++
                 repeatId = choice.id?.toString()
+                if (repeatId == null) adjustmentJson = null
             }
             is PickerTarget.Slots -> requireNotNull(onSlots)(destination, choices)
         }
@@ -132,8 +152,8 @@ internal fun ScheduleRuleForm(
         saveState = EditorSave(error = error), submit = {
             try {
                 if (draft.recurring) {
-                    val dates = rangeId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentDates())
-                    val recurrence = repeatId?.let { FieldValue.Reference(Uuid.parse(it)) } ?: FieldValue.Literal(currentRepeat())
+                    val dates = rangeId?.let { FieldValue.Reference(Uuid.parse(it), bounds) } ?: FieldValue.Literal(currentDates())
+                    val recurrence = repeatId?.let { FieldValue.Reference(Uuid.parse(it), adjustment) } ?: FieldValue.Literal(currentRepeat())
                     require(rangeId == null || range != null) { "日期范围不可用，请更换关联" }
                     require(repeatId == null || pattern != null) { "重复规则不可用，请更换关联" }
                     onRecurring(dates, recurrence)
@@ -147,7 +167,7 @@ internal fun ScheduleRuleForm(
         if (onOnce != null) EditorBlock(stringResource(R.string.event_rule_type)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!draft.recurring, {
-                    val start = if (rangeId != null) range?.value?.start else draft.from?.let { LocalDate.parse(it) }
+                    val start = if (rangeId != null) effectiveDates?.start else draft.from?.let { LocalDate.parse(it) }
                     draft = draft.selectOnce(start ?: agenda.today)
                     error = null
                 }, label = { Text(stringResource(R.string.rule_once)) })
@@ -166,17 +186,40 @@ internal fun ScheduleRuleForm(
             }
         } else SharedFieldControls(rangeId, range, { choose(PickerTarget.DateRange) },
             { create(PickerTarget.DateRange) { SharedDateRange(TimeKind.DATES.label, currentDates()) } },
-            { apply(PickerTarget.DateRange, listOf(TimeChoice(null, range ?: SharedDateRange(TimeKind.DATES.label, agenda.today..agenda.today)))) },
-            label = TimeKind.DATES.label) {
+            {
+                if (effectiveDates?.isEmpty() == true) error = "当前范围为空，请先调整边界"
+                else apply(PickerTarget.DateRange, listOf(TimeChoice(null,
+                    SharedDateRange(TimeKind.DATES.label, effectiveDates ?: agenda.today..agenda.today))))
+            },
+            label = TimeKind.DATES.label, hint = {
+                if (effectiveDates != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BoundaryChip("不早于", bounds?.startLimit, agenda.today) { start = it; error = null }
+                        BoundaryChip("不晚于", bounds?.endLimit, agenda.today) { end = it; error = null }
+                    }
+                    if (effectiveDates.isEmpty()) Text("无匹配日期")
+                }
+            }) {
             DateRangeFields(checkNotNull(draft.from), { draft = draft.copy(from = it); error = null },
                 checkNotNull(draft.through), { draft = draft.copy(through = it); error = null })
         }
         TimeFieldsScope(::lookup, ::choose, ::create) { error = null }.timeFields()
         if (draft.recurring) SharedFieldControls(repeatId, pattern, { choose(PickerTarget.Recurrence) },
             { create(PickerTarget.Recurrence) { SharedRecurrence(TimeKind.REPEAT.label, currentRepeat()) } },
-            { apply(PickerTarget.Recurrence, listOf(TimeChoice(null, pattern ?: SharedRecurrence(TimeKind.REPEAT.label, Recurrence.Daily)))) },
+            { apply(PickerTarget.Recurrence, listOf(TimeChoice(null, SharedRecurrence(TimeKind.REPEAT.label, effectiveRepeat ?: Recurrence.Daily)))) },
             label = TimeKind.REPEAT.label, hint = {
-                IntervalHint(if (repeatId != null) pattern?.value else repeat.value,
+                if (pattern != null) {
+                    if (adjustment == null) {
+                        TextButton({
+                            val base = RecurrenceCondition.Include(DateSelector.Base)
+                            adjustmentJson = Json.encodeToString(Recurrence(listOf(RecurrenceConditionGroup(listOf(base)))))
+                        }) { Text("调整重复规则") }
+                    } else {
+                        AdvancedRecurrenceEditor(adjustment.rule) { adjustmentJson = Json.encodeToString(it) }
+                        TextButton({ adjustmentJson = null }) { Text("清除调整") }
+                    }
+                }
+                IntervalHint(if (repeatId != null) effectiveRepeat else repeat.value,
                     if (rangeId != null) range?.value?.start else dateRange(checkNotNull(draft.from), checkNotNull(draft.through))?.start)
             }) {
             key(revision) { RecurrenceEditor(repeat) { error = null } }
@@ -193,6 +236,28 @@ internal fun ScheduleRuleForm(
                 if (link) apply(target, listOf(TimeChoice(id, saved)))
             }
         }
+    }
+}
+
+internal fun LocalDate.boundaryLabel(today: LocalDate): String =
+    if (year == today.year) "${month.ordinal + 1}/$day" else "$year/${month.ordinal + 1}/$day"
+
+@Composable
+private fun BoundaryChip(label: String, date: LocalDate?, today: LocalDate, update: (String?) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    FilterChip(
+        selected = date != null,
+        onClick = { picking = true },
+        label = { Text(if (date == null) label else "$label ${date.boundaryLabel(today)}") },
+        trailingIcon = if (date == null) null else ({
+            IconButton(onClick = { update(null) }, modifier = Modifier.size(24.dp)) {
+                Icon(painterResource(R.drawable.ic_add), "清除${label}限制", Modifier.size(18.dp).rotate(45f))
+            }
+        }),
+    )
+    if (picking) DateSelectionForm("${label}日期", date ?: today, close = { picking = false }) {
+        update(it.toString())
+        picking = false
     }
 }
 

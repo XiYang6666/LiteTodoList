@@ -56,7 +56,12 @@ class SharedTimeSyncTest {
         val client = LiteTodoListCore(state, clock)
         val range = client.saveSharedTime(SharedDateRange("Term", dates))
         val repeat = client.saveSharedTime(SharedRecurrence("Days", Recurrence.Daily))
-        val rule = TodoPublicationRule(FieldValue.Reference(range), FieldValue.Reference(repeat), setOf(LocalTime(8, 0)))
+        val adjustment = Adjustment.Repeat(Recurrence(listOf(RecurrenceConditionGroup(listOf(
+            RecurrenceCondition.Include(DateSelector.Base),
+            RecurrenceCondition.Exclude(DateSelector.Dates(setOf(LocalDate(2026, 12, 15)))),
+        )))))
+        val rule = TodoPublicationRule(FieldValue.Reference(range, Adjustment.DateRange(startLimit = day)),
+            FieldValue.Reference(repeat, adjustment), setOf(LocalTime(8, 0)))
         val template = TodoTemplate("Read", "", listOf(rule), "UTC", DeadlineRule.Elapsed(1.hours))
         val id = client.saveTodoTemplate(template)
         instant = Instant.parse("2026-12-14T08:00:00Z")
@@ -73,7 +78,7 @@ class SharedTimeSyncTest {
         assertEquals(3, expected.revisions.size)
         assertEquals(dates, expected.revisions.first().template!!.rules.single().dates)
         assertEquals(end..end, expected.current!!.rules.single().dates)
-        assertEquals(alternate, expected.current!!.rules.single().repeat)
+        assertEquals(adjustment.applyTo(alternate), expected.current!!.rules.single().repeat)
         assertEquals(2, client.calendarSnapshot(dates).todos.size)
         assertFailsWith<IllegalStateException> {
             client.synchronize(workspaceId, SyncTransport { request ->

@@ -63,7 +63,7 @@ internal fun List<SlotDraft>.applySlots(target: PickerTarget.Slots, choices: Lis
 internal fun List<SlotDraft>.toSchedule(): EventDaySchedule.TimeSlots =
     EventDaySchedule.TimeSlots(mapIndexed { i, draft ->
         when (draft) {
-            is SlotDraft.Reference -> FieldValue.Reference(draft.id)
+            is SlotDraft.Reference -> FieldValue.Reference<DayTimeSlot>(draft.id)
             is SlotDraft.Literal -> try {
                 FieldValue.Literal(draft.value())
             } catch (ex: IllegalArgumentException) {

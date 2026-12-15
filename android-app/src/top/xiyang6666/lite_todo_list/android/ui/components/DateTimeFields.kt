@@ -56,7 +56,7 @@ internal fun DateField(label: String, date: LocalDate, enabled: Boolean = true, 
 }
 
 @Composable
-private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Unit, onSelect: (LocalDate) -> Unit) {
+internal fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Unit, onSelect: (LocalDate) -> Unit) {
     var selectedText by rememberSaveable { mutableStateOf(initial.toString()) }
     val pager = rememberPagerState(initial.monthPage) { MONTH_PAGE_COUNT }
     val scope = rememberCoroutineScope()

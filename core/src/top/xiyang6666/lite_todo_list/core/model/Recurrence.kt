@@ -12,14 +12,18 @@ data class Recurrence(val conditionGroups: List<RecurrenceConditionGroup>) {
         require(conditionGroups.isNotEmpty()) { "Use DateSelector.Always to match every date" }
     }
 
+    internal fun requireStandalone() {
+        require(conditionGroups.none { group -> group.conditions.any { it.selector == DateSelector.Base } })
+    }
+
     fun matches(date: LocalDate, anchor: LocalDate): Boolean =
         date >= anchor && conditionGroups.any { group -> group.conditions.all { it.matches(date, anchor) } }
 
     /** Filters the requested window while keeping the original rule start as the recurrence anchor. */
-    internal fun matchingDates(ruleDates: LocalDateRange, queryDates: LocalDateRange): Sequence<LocalDate> {
+    internal fun matchingDates(ruleDates: LocalDateRange, queryDates: LocalDateRange, anchor: LocalDate = ruleDates.start): Sequence<LocalDate> {
         val first = maxOf(ruleDates.start, queryDates.start)
         val last = minOf(ruleDates.endInclusive, queryDates.endInclusive)
-        return (first..last).asSequence().filter { matches(it, ruleDates.start) }
+        return (first..last).asSequence().filter { matches(it, anchor) }
     }
 
     companion object {
@@ -56,6 +60,14 @@ sealed interface RecurrenceCondition {
 sealed interface DateSelector {
     @Serializable
     data object Always : DateSelector
+
+    @Serializable
+    data object Base : DateSelector
+
+    @Serializable
+    data class Dates(val dates: Set<LocalDate>) : DateSelector {
+        init { require(dates.isNotEmpty()) }
+    }
 
     @Serializable
     data class Every(val interval: Int, val frequency: Frequency) : DateSelector {
@@ -110,6 +122,8 @@ sealed interface DateSelector {
 
     fun matches(date: LocalDate, anchor: LocalDate): Boolean = when (this) {
         Always -> true
+        Base -> error("Base must be resolved before matching")
+        is Dates -> date in dates
         is Every -> periodsBetween(anchor, date, frequency).let { it >= 0 && it % interval == 0L }
         is DaysOfWeek -> date.dayOfWeek in days
         is DaysOfMonth -> date.day in days

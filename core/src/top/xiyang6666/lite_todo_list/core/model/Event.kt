@@ -52,6 +52,7 @@ sealed interface EventRule {
             this(FieldValue.Literal(dateRange), daySchedule, FieldValue.Literal(recurrence))
 
         init {
+            (recurrence as? FieldValue.Literal)?.value?.requireStandalone()
             require(dateRange !is FieldValue.Literal || !dateRange.value.isEmpty()) { "The rule date range cannot be empty" }
         }
     }
