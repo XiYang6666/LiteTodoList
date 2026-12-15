@@ -33,3 +33,7 @@ $env:LITE_TODO_TOKEN = [guid]::NewGuid().ToString(); $env:LITE_TODO_TOKEN
 .\kotlin.bat test -p android
 .\kotlin.bat build -p android
 ```
+
+## 模型用量
+
+![本机 Codex 项目会话的模型用量统计](assets/codex-usage.svg)
