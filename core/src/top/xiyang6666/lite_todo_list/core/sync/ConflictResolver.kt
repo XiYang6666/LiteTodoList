@@ -12,22 +12,21 @@ internal fun ClientState.resolveConflict(
     clock: Clock,
 ): ConflictResolutionChange {
     val key = expected.key
-    val migrated = migrateRecordDrafts()
-    val conflict = migrated.conflict(key)
+    val conflict = conflict(key)
         ?: return ConflictResolutionChange(this, ConflictResolutionResult.AlreadyResolved)
     if (conflict != expected || conflict.queue.any { it.submitted && !it.conflicted }) {
         return ConflictResolutionChange(this, ConflictResolutionResult.Changed)
     }
-    val cleared = migrated.copy(
-        pending = migrated.pending.filterNot { it.operation.key == key },
-        recordDrafts = migrated.recordDrafts - key,
+    val cleared = copy(
+        pending = pending.filterNot { it.operation.key == key },
+        recordDrafts = recordDrafts - key,
     )
     if (resolution == ConflictResolution.ACCEPT_REMOTE) {
         return ConflictResolutionChange(cleared.removeRestoredTodos(), ConflictResolutionResult.Resolved)
     }
     val id = conflict.recordId
-    val local = migrated.visibleValue(key)
-    val remote = migrated.records[key]?.value
+    val local = visibleValue(key)
+    val remote = records[key]?.value
     val value = if (local is RecordValue.TodoTemplateHistory && remote is RecordValue.TodoTemplateHistory) {
         val now = clock.now()
         val rebased = local.history.rebaseOnto(remote.history, now)

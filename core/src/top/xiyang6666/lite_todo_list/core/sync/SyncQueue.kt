@@ -10,7 +10,7 @@ internal fun ClientState.nextUploadIndex(): Int {
 }
 
 internal fun ClientState.prepareUpload(): ClientState =
-    migrateRecordDrafts().removeConfirmedRecordDrafts().markNextSubmitted()
+    removeConfirmedRecordDrafts().markNextSubmitted()
 
 internal fun ClientState.nextRecordDraft(): Map.Entry<String, PendingEdit>? {
     if (recordDrafts.isEmpty()) return null
@@ -40,8 +40,7 @@ internal fun ClientState.enqueue(
 ): ClientState {
     val operation = SyncOperation(Uuid.random(), id, null, value)
     val record = records[operation.key]
-    val edit = PendingEdit(operation.copy(baseVersion = record?.version), clock.now(),
-        submitted = false)
+    val edit = PendingEdit(operation.copy(baseVersion = record?.version), clock.now())
     if (value is RecordValue.TodoOccurrence) {
         val index = pending.indexOfLast { it.operation.key == operation.key }
         val previous = pending.getOrNull(index)
@@ -70,58 +69,34 @@ internal fun ClientState.enqueue(
 }
 
 internal fun ClientState.stageRecord(id: Uuid, value: RecordValue?, clock: Clock): ClientState {
-    val state = migrateRecordDrafts()
     val key = id.toString()
     if (value is SharedTime && value !is SharedTimeSlot) {
         val now = clock.now()
-        val linked = state.visibleItems().any { entry ->
+        val linked = visibleItems().any { entry ->
             val history = (entry.item as? RecordValue.TodoTemplateHistory)?.history
             history != null && history.withSharedTime(id, value, now) != history
         }
         if (linked) {
             // Preserve ordering across offline edits, including a template created before this change.
-            val dependencies = state.recordDrafts.filterValues { draft ->
+            val dependencies = recordDrafts.filterValues { draft ->
                 when (val record = draft.operation.value) {
                     is SharedDateRange, is SharedRecurrence -> true
                     is RecordValue.TodoTemplateHistory -> record.history.revisions.any { it.template?.references(id) == true }
                     else -> false
                 }
             }
-            val ordered = dependencies.values.map { it.copy(ordered = true) }
-            val operation = SyncOperation(Uuid.random(), id, state.records[key]?.version, value, now)
-            val edit = PendingEdit(operation, now, submitted = false, ordered = true)
-            return state.copy(pending = state.pending + ordered + edit, recordDrafts = state.recordDrafts - dependencies.keys)
+            val operation = SyncOperation(Uuid.random(), id, records[key]?.version, value, now)
+            val edit = PendingEdit(operation, now)
+            return copy(pending = pending + dependencies.values + edit, recordDrafts = recordDrafts - dependencies.keys)
         }
     }
-    val previous = state.recordDrafts[key]
-    if (previous != null && previous.operation.value == value) return state
+    val previous = recordDrafts[key]
+    if (previous != null && previous.operation.value == value) return this
     val operation = previous?.operation?.copy(value = value)
-        ?: SyncOperation(Uuid.random(), id, state.records[key]?.version, value)
-    val draft = PendingEdit(operation, clock.now(), submitted = false)
-    return state.copy(recordDrafts = state.recordDrafts + (key to draft)).removeConfirmedRecordDrafts()
+        ?: SyncOperation(Uuid.random(), id, records[key]?.version, value)
+    val draft = PendingEdit(operation, clock.now())
+    return copy(recordDrafts = recordDrafts + (key to draft)).removeConfirmedRecordDrafts()
 }
-
-internal fun ClientState.migrateRecordDrafts(): ClientState {
-    if (pending.none { it.isLegacyRecordDraft }) return this
-    val lastUploadIndex = mutableMapOf<String, Int>()
-    for ((index, edit) in pending.withIndex()) {
-        if (!edit.isLegacyRecordDraft) lastUploadIndex[edit.operation.key] = index
-    }
-    val (legacyDrafts, uploads) = pending.withIndex().partition { (index, edit) ->
-        edit.isLegacyRecordDraft && index > (lastUploadIndex[edit.operation.key] ?: -1)
-    }
-    if (legacyDrafts.isEmpty()) return this
-    val drafts = legacyDrafts.map { it.value }.groupBy { it.operation.key }.mapValues { (_, edits) ->
-        val latest = edits.last()
-        latest.copy(operation = latest.operation.copy(baseVersion = edits.first().operation.baseVersion),
-            todoDeletion = false)
-    }
-    return copy(pending = uploads.map { it.value }, recordDrafts = drafts + recordDrafts)
-}
-
-private val PendingEdit.isLegacyRecordDraft: Boolean
-    get() = !ordered && !submitted && !conflicted && operation.recordId != SETTINGS_ID &&
-        operation.key == operation.recordId.toString()
 
 internal fun ClientState.removeConfirmedRecordDrafts(): ClientState {
     if (recordDrafts.isEmpty()) return this

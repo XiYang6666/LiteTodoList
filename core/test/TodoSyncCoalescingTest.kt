@@ -176,35 +176,21 @@ class TodoSyncCoalescingTest {
     }
 
     @Test
-    fun treatsEditsWithoutTheNewFieldAsPotentiallySubmitted() {
+    fun draftAndSubmittedOperationRoundTripWithDistinctRetryStates() {
         val id = Uuid.random()
         val operation = SyncOperation(Uuid.random(), id, null, RecordValue.Todo(todo))
-        val legacy = Json.encodeToString(ClientState(pending = listOf(PendingEdit(operation, now))))
-        assertTrue("\"submitted\"" !in legacy)
-        val store = JsonStateStore(TextDisk(legacy), ClientState.serializer(), ClientState())
-        LiteTodoListCore(store).setTodoStatus(id, TodoStatus.COMPLETED)
-        assertEquals(operation, store.read().pending.single().operation)
-        assertEquals(RecordValue.Todo(todo.copy(status = TodoStatus.COMPLETED)),
-            store.read().recordDrafts.getValue(id.toString()).operation.value)
-    }
-
-    @Test
-    fun migratesUnsentLegacyDeletionAndKeepsItsBaseVersion() {
-        val id = Uuid.random()
-        val deletion = SyncOperation(Uuid.random(), id, 1, null)
-        val legacy = ClientState(
-            cursor = 1,
-            records = mapOf(id.toString() to VersionedRecord(id, 1, now, RecordValue.Todo(todo))),
-            pending = listOf(PendingEdit(deletion, now, submitted = false, todoDeletion = true)),
+        val edit = PendingEdit(operation, now)
+        val draft = edit.copy(operation = operation.copy(operationId = Uuid.random(), value = null))
+        val state = ClientState(
+            pending = listOf(edit.copy(submitted = true)),
+            recordDrafts = mapOf(operation.key to draft),
         )
-        val disk = TextDisk(Json.encodeToString(legacy))
-        val store = JsonStateStore(disk, ClientState.serializer(), ClientState())
-        LiteTodoListCore(store).synchronize(workspaceId) { request ->
-            assertEquals(deletion, request.operation)
-            SyncResponse(workspaceId, 2, listOf(VersionedRecord(id, 2, now, null)), OperationResult.Applied(2))
-        }
-        assertTrue(store.read().pending.isEmpty())
-        assertTrue(store.read().recordDrafts.isEmpty())
+        val encoded = Json.encodeToString(state)
+        assertTrue("\"recordDrafts\"" in encoded)
+        val restored = Json.decodeFromString<ClientState>(encoded)
+        assertEquals(state, restored)
+        assertTrue(restored.pending.single().submitted)
+        assertTrue(!restored.recordDrafts.getValue(operation.key).submitted)
     }
 
     private class TextDisk(private var text: String? = null) : TextStateStorage {
