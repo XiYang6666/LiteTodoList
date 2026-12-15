@@ -18,6 +18,8 @@ import androidx.compose.ui.res.stringResource
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
@@ -39,6 +41,7 @@ import top.xiyang6666.lite_todo_list.android.ui.components.RuleCard
 import top.xiyang6666.lite_todo_list.android.ui.components.TimeField
 import top.xiyang6666.lite_todo_list.android.ui.components.TimeSelectionForm
 import top.xiyang6666.lite_todo_list.android.ui.components.shortLabel
+import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
@@ -161,16 +164,29 @@ internal fun TemplateEditor(
     ConfirmDiscard(discard, { discard = false }, close)
 }
 
+internal data class PublicationValues(val dates: LocalDateRange?, val repeat: Recurrence?, val anchor: LocalDate?)
+
+internal fun TodoPublicationRule.displayValues(resolver: SharedTimeResolver?, useSnapshot: Boolean): PublicationValues =
+    if (useSnapshot || resolver == null) PublicationValues(dates, repeat, baseDates.start)
+    else PublicationValues(resolver.dates(dateRange), resolver.recurrence(recurrence), resolver.baseDates(dateRange)?.start)
+
 @Composable
-internal fun PublicationRuleSummary(rule: TodoPublicationRule, showConditions: Boolean = false, resolver: SharedTimeResolver? = null) {
-    val dates = if (resolver == null) rule.dates else resolver.dates(rule.dateRange)
-    val repeat = if (resolver == null) rule.repeat else resolver.recurrence(rule.recurrence)
+internal fun PublicationRuleSummary(
+    rule: TodoPublicationRule,
+    showConditions: Boolean = false,
+    resolver: SharedTimeResolver? = null,
+    useSnapshot: Boolean = false,
+) {
+    // Historical values and their interval anchor are frozen. Link labels always use the current library.
+    val values = rule.displayValues(resolver, useSnapshot)
+    val dates = values.dates
+    val repeat = values.repeat
     if (dates != null) Text(dates.shortLabel()) else EditorError("日期范围不可用")
     LinkedFieldLabel(rule.dateRange, resolver, TimeKind.DATES)
     Text(rule.times.sorted().joinToString("、"), style = MaterialTheme.typography.bodyMedium)
     if (repeat == null) EditorError("重复规则不可用") else {
         RecurrenceSummary(repeat, showConditions)
-        if (showConditions) IntervalHint(repeat, if (resolver == null) rule.baseDates.start else resolver.baseDates(rule.dateRange)?.start)
+        if (showConditions) IntervalHint(repeat, values.anchor)
     }
     LinkedFieldLabel(rule.recurrence, resolver, TimeKind.REPEAT)
 }

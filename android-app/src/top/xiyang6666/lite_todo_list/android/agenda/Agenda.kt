@@ -201,6 +201,22 @@ internal fun CalendarTodo.isPublishedAt(now: Instant): Boolean = publishAt?.let 
 internal val TodoTemplateHistory.lastTemplate: TodoTemplate
     get() = checkNotNull(revisions.last { it.template != null }.template)
 
+/** Use the full agenda so category filters and completion status never hide publications. */
+internal fun Agenda.publicationCounts(id: Uuid, history: TodoTemplateHistory): List<Int> {
+    val revisions = history.revisions
+    val counts = MutableList(revisions.size) { 0 }
+    val prefix = "$id/"
+    for (todo in todos) {
+        if (!todo.id.startsWith(prefix)) continue
+        val at = todo.publishAt ?: continue
+        if (at > now) continue
+        val match = revisions.binarySearchBy(at) { it.effectiveAt }
+        val index = if (match >= 0) match else -match - 2
+        if (index >= 0 && revisions[index].template != null) counts[index]++
+    }
+    return counts
+}
+
 internal fun LiteTodoListCore.setTodoStatus(todo: CalendarTodo, status: TodoStatus) {
     val id = Uuid.parse(todo.id.substringBefore('/'))
     if ('/' in todo.id) setTodoStatus(TodoOccurrenceId(id, checkNotNull(todo.publishAt)), status)

@@ -1,6 +1,8 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -8,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.TimeZone
@@ -35,17 +39,47 @@ internal fun TodoTemplateHistory.changeLabel(index: Int): String {
     return if (fields.isEmpty()) "保存" else "修改${fields.joinToString("、")}"
 }
 
+internal fun TodoTemplateHistory.visibleVersions(counts: List<Int>, showAll: Boolean): List<Int> =
+    revisions.indices.reversed().filter { index ->
+        showAll || index == 0 || index == revisions.lastIndex || revisions[index].template == null || counts[index] > 0
+    }
+
 @Composable
-internal fun TemplateHistoryDialog(history: TodoTemplateHistory, zone: TimeZone, close: () -> Unit) {
+internal fun TemplateHistoryDialog(
+    history: TodoTemplateHistory,
+    counts: List<Int>,
+    zone: TimeZone,
+    resolver: SharedTimeResolver,
+    close: () -> Unit,
+) {
     val revisions = history.revisions
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val visible = remember(history, counts, showAll) { history.visibleVersions(counts, showAll) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("历史版本（${revisions.size}）") },
+        title = {
+            Column {
+                Text("历史版本（${visible.size}/${revisions.size}）")
+                Row(
+                    Modifier.fillMaxWidth().toggleable(showAll, role = Role.Switch) { showAll = it },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("显示全部版本", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Switch(checked = showAll, onCheckedChange = null)
+                }
+            }
+        },
         text = {
             LazyColumn(Modifier.fillMaxWidth()) {
-                item { Text("生效时间按 $zone 显示", style = MaterialTheme.typography.bodySmall) }
-                items(revisions.size, key = { revisions[revisions.lastIndex - it].effectiveAt.toString() }) { offset ->
-                    val index = revisions.lastIndex - offset
+                item {
+                    if (visible.size < revisions.size) {
+                        Text("已隐藏 ${revisions.size - visible.size} 个未自动发布待办的中间版本",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("生效时间按 $zone 显示", style = MaterialTheme.typography.bodySmall)
+                }
+                items(visible.size, key = { revisions[visible[it]].effectiveAt.toString() }) { offset ->
+                    val index = visible[offset]
                     val revision = revisions[index]
                     val template = revision.template
                     val local = revision.effectiveAt.toLocalDateTime(zone)
@@ -66,8 +100,13 @@ internal fun TemplateHistoryDialog(history: TodoTemplateHistory, zone: TimeZone,
                             Text("${local.date.shortLabel()} ${local.time.toString().substringBefore('.')}",
                                 style = MaterialTheme.typography.bodySmall)
                             if (template != null) Text(template.title)
+                            Text("已自动发布 ${counts[index]} 条待办", style = MaterialTheme.typography.bodySmall)
                         }
-                        if (template != null) Text(action, color = MaterialTheme.colorScheme.primary)
+                        if (template != null) Icon(
+                            painterResource(R.drawable.ic_expand), contentDescription = null,
+                            modifier = Modifier.rotate(if (expanded) 180f else 0f),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     }
                     if (expanded && template != null) {
                         Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -76,7 +115,7 @@ internal fun TemplateHistoryDialog(history: TodoTemplateHistory, zone: TimeZone,
                                 in LocalCategories.current -> CategoryLabel(id)
                                 else -> Text("原分类已删除")
                             }
-                            TemplateRules(template, resolver = null)
+                            TemplateRules(template, resolver, useSnapshot = true)
                         }
                     }
                 }
@@ -87,13 +126,13 @@ internal fun TemplateHistoryDialog(history: TodoTemplateHistory, zone: TimeZone,
 }
 
 @Composable
-internal fun TemplateRules(template: TodoTemplate, resolver: SharedTimeResolver?) {
+internal fun TemplateRules(template: TodoTemplate, resolver: SharedTimeResolver, useSnapshot: Boolean) {
     if (template.description.isNotBlank()) Text(template.description)
     Text("时区 ${template.zoneId}")
     template.rules.forEachIndexed { index, rule ->
         val number = if (template.rules.size > 1) " ${index + 1}" else ""
         Text(stringResource(R.string.publication_rule) + number, style = MaterialTheme.typography.titleMedium)
-        PublicationRuleSummary(rule, showConditions = true, resolver = resolver)
+        PublicationRuleSummary(rule, showConditions = true, resolver = resolver, useSnapshot = useSnapshot)
     }
     Text(stringResource(R.string.deadline_rule), style = MaterialTheme.typography.titleMedium)
     Text(DeadlineDraft.from(template.deadlineRule).summary())

@@ -75,7 +75,8 @@ internal fun SharedTimeManager(agenda: Agenda, actions: AgendaViewModel, close: 
                         MoreMenu { hide ->
                             MenuAction(stringResource(R.string.action_edit), hide, icon = R.drawable.ic_edit) { edit(id, time) }
                             MenuAction("复制", hide, icon = R.drawable.ic_content_copy) { edit(null, time) }
-                            MenuAction(if (group) "取消归档" else "归档", hide) { actions.archiveTime(id, time) }
+                            MenuAction(if (group) "取消归档" else "归档", hide,
+                                icon = if (group) R.drawable.ic_unarchive else R.drawable.ic_archive) { actions.archiveTime(id, time) }
                         }
                     }
                 }

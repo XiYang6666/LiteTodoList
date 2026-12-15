@@ -111,21 +111,20 @@ private fun AgendaTopBar(
         actions = {
             MoreMenu(stringResource(R.string.page_menu)) { closeMenu ->
                 if (page == Page.TODOS && todoView == null) {
-                    MenuAction("回收站", closeMenu) { onTrash() }
+                    MenuAction("回收站", closeMenu, icon = R.drawable.ic_delete_outline) { onTrash() }
                 }
-                DropdownMenuItem(text = { Text(if (state.syncing) stringResource(R.string.syncing) else "同步") },
-                    enabled = !state.syncing, onClick = {
-                        closeMenu()
-                        if (state.connection == null || state.workspaceMismatch) open("syncSettings") else sync()
-                    })
+                MenuAction(if (state.syncing) stringResource(R.string.syncing) else "同步", closeMenu,
+                    icon = R.drawable.ic_sync, enabled = !state.syncing) {
+                    if (state.connection == null || state.workspaceMismatch) open("syncSettings") else sync()
+                }
                 if (agenda != null && (page == Page.EVENTS || page == Page.TEMPLATES)) {
-                    MenuAction(stringResource(R.string.manage_shared_time), closeMenu) { open("sharedTime") }
+                    MenuAction(stringResource(R.string.manage_shared_time), closeMenu, icon = R.drawable.ic_library_books) { open("sharedTime") }
                 }
-                if (agenda != null) MenuAction(stringResource(R.string.manage_categories), closeMenu) { open("categories") }
-                MenuAction(stringResource(R.string.sync_settings), closeMenu) { open("syncSettings") }
-                MenuAction(stringResource(R.string.calendar_settings), closeMenu) { open("calendarSettings") }
+                if (agenda != null) MenuAction(stringResource(R.string.manage_categories), closeMenu, icon = R.drawable.ic_categories) { open("categories") }
+                MenuAction(stringResource(R.string.sync_settings), closeMenu, icon = R.drawable.ic_tune) { open("syncSettings") }
+                MenuAction(stringResource(R.string.calendar_settings), closeMenu, icon = R.drawable.nav_calendar) { open("calendarSettings") }
                 if (state.conflicts.isNotEmpty()) {
-                    MenuAction("处理同步冲突（${state.conflicts.size}）", closeMenu) { open("conflict") }
+                    MenuAction("处理同步冲突（${state.conflicts.size}）", closeMenu, icon = R.drawable.ic_warning) { open("conflict") }
                 }
                 state.syncStatus()?.let { status ->
                     DropdownMenuItem(text = { Text(status) }, enabled = false, onClick = {})
@@ -185,16 +184,10 @@ private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
                 }
             }
             if (expanded) DropdownMenu(expanded = true, onDismissRequest = { expanded = false }) {
-                for ((label, target) in listOf(
-                    R.string.create_todo to "todo",
-                    R.string.create_template to "template",
-                    R.string.create_event to "event",
-                )) {
-                    DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = {
-                        expanded = false
-                        open(target)
-                    })
-                }
+                val dismiss = { expanded = false }
+                MenuAction(stringResource(R.string.create_todo), dismiss, icon = R.drawable.nav_todos) { open("todo") }
+                MenuAction(stringResource(R.string.create_template), dismiss, icon = R.drawable.nav_templates) { open("template") }
+                MenuAction(stringResource(R.string.create_event), dismiss, icon = R.drawable.nav_events) { open("event") }
             }
         }
     }
@@ -390,7 +383,10 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
         "templateHistory" -> if (agenda != null) {
             val entry = agenda.templates.firstOrNull { it.meta.id.toString() == editingId }
             if (entry == null) MissingDetail(closeMissing)
-            else TemplateHistoryDialog(entry.item, agenda.zone, close)
+            else {
+                val counts = remember(agenda, entry) { agenda.publicationCounts(entry.meta.id, entry.item) }
+                TemplateHistoryDialog(entry.item, counts, agenda.zone, agenda.resolver, close)
+            }
         }
         "templateDetail" -> if (agenda != null) {
             val entry = agenda.templates.firstOrNull { it.meta.id.toString() == editingId }
@@ -402,7 +398,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 DetailDialog(template.title, close, actions = { TemplateMenu(entry.meta.id, entry.item, actions, ::open, close) }) {
                     CategoryLabel(template.categoryId)
                     Text(stringResource(if (active) R.string.active else R.string.inactive))
-                    TemplateRules(template, if (active) agenda.resolver else null)
+                    TemplateRules(template, agenda.resolver, useSnapshot = !active)
                 }
             }
         }
@@ -649,12 +645,12 @@ private fun canManage(todo: CalendarTodo, agenda: Agenda) =
 private fun TodoMenu(todo: CalendarTodo, actions: AgendaViewModel, open: (String, String?) -> Unit) {
     MoreMenu { close ->
         if ('/' !in todo.id) {
-            MenuAction(stringResource(R.string.action_edit), close) { open("todo", todo.id) }
-            MenuAction(stringResource(R.string.action_delete), close, destructive = true) { open("deleteTodo", todo.id) }
+            MenuAction(stringResource(R.string.action_edit), close, icon = R.drawable.ic_edit) { open("todo", todo.id) }
+            MenuAction(stringResource(R.string.action_delete), close, destructive = true, icon = R.drawable.ic_delete_outline) { open("deleteTodo", todo.id) }
         } else if (todo.status == TodoStatus.INCOMPLETE) {
-            MenuAction("跳过本次待办", close) { actions.setTodoStatus(todo, TodoStatus.SKIPPED) }
+            MenuAction("跳过本次待办", close, icon = R.drawable.ic_skip) { actions.setTodoStatus(todo, TodoStatus.SKIPPED) }
         } else {
-            MenuAction("取消跳过", close) { actions.setTodoStatus(todo, TodoStatus.INCOMPLETE) }
+            MenuAction("取消跳过", close, icon = R.drawable.ic_undo) { actions.setTodoStatus(todo, TodoStatus.INCOMPLETE) }
         }
     }
 }
@@ -669,15 +665,15 @@ private fun TemplateMenu(
 ) {
     MoreMenu { close ->
         if (history.current != null) {
-            MenuAction("立即发布一条", close) {
+            MenuAction("立即发布一条", close, icon = R.drawable.ic_publish_now) {
                 closeDetail()
                 actions.publishTemplateNow(id, history)
             }
-            MenuAction(stringResource(R.string.action_edit), close) { open("template", id.toString()) }
-        } else MenuAction("启用", close) { actions.resumeTemplate(id, RecordValue.TodoTemplateHistory(history)) }
-        MenuAction("历史版本", close) { open("templateHistory", id.toString()) }
+            MenuAction(stringResource(R.string.action_edit), close, icon = R.drawable.ic_edit) { open("template", id.toString()) }
+        } else MenuAction("启用", close, icon = R.drawable.ic_play) { actions.resumeTemplate(id, RecordValue.TodoTemplateHistory(history)) }
+        MenuAction("历史版本", close, icon = R.drawable.ic_history) { open("templateHistory", id.toString()) }
         if (history.current != null) {
-            MenuAction("停用", close, destructive = true) { open("stopTemplate", id.toString()) }
+            MenuAction("停用", close, destructive = true, icon = R.drawable.ic_pause) { open("stopTemplate", id.toString()) }
         }
     }
 }

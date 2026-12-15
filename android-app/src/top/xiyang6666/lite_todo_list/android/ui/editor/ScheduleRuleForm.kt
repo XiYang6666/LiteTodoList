@@ -343,10 +343,15 @@ private fun LinkedValueContent(time: SharedTime?) {
     TimeSummary(time)
 }
 
+internal fun linkedFieldName(field: FieldValue<*>, resolver: SharedTimeResolver?, kind: TimeKind): String? {
+    val id = (field as? FieldValue.Reference)?.id ?: return null
+    if (resolver == null) return id.toString()
+    return resolver.library[id]?.takeIf { it.kind == kind }?.linkedName() ?: "原关联已删除"
+}
+
 @Composable
 internal fun LinkedFieldLabel(field: FieldValue<*>, resolver: SharedTimeResolver?, kind: TimeKind) {
-    val id = (field as? FieldValue.Reference)?.id ?: return
-    val name = if (resolver == null) id.toString() else resolver.library[id]?.takeIf { it.kind == kind }?.linkedName() ?: return
+    val name = linkedFieldName(field, resolver, kind) ?: return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(R.drawable.ic_link), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         Text("关联${kind.label} · $name", color = MaterialTheme.colorScheme.primary)

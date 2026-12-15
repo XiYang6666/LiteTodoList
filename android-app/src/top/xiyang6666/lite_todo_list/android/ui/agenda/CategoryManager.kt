@@ -103,10 +103,10 @@ internal fun CategoryManager(actions: AgendaViewModel, close: () -> Unit) {
                             Box(Modifier.weight(1f).fillMaxHeight().clickable { editing = id.toString() },
                                 contentAlignment = Alignment.CenterStart) { CategoryLabel(id) }
                             MoreMenu { dismiss ->
-                                MenuAction(stringResource(R.string.action_edit), dismiss) { editing = id.toString() }
-                                if (index > 0) MenuAction("上移", dismiss) { move(index, index - 1) }
-                                if (index < order.lastIndex) MenuAction("下移", dismiss) { move(index, index + 1) }
-                                MenuAction(stringResource(R.string.action_delete), dismiss, destructive = true) { deleting = id.toString() }
+                                MenuAction(stringResource(R.string.action_edit), dismiss, icon = R.drawable.ic_edit) { editing = id.toString() }
+                                if (index > 0) MenuAction("上移", dismiss, icon = R.drawable.ic_up) { move(index, index - 1) }
+                                if (index < order.lastIndex) MenuAction("下移", dismiss, icon = R.drawable.ic_down) { move(index, index + 1) }
+                                MenuAction(stringResource(R.string.action_delete), dismiss, destructive = true, icon = R.drawable.ic_delete_outline) { deleting = id.toString() }
                             }
                         }
                     }

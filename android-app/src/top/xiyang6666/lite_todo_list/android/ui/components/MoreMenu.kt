@@ -44,10 +44,11 @@ internal fun ActionLabel(icon: Int, label: String) {
 
 @Composable
 internal fun MenuAction(
-    label: String, close: () -> Unit, destructive: Boolean = false, icon: Int? = null, action: () -> Unit,
+    label: String, close: () -> Unit, destructive: Boolean = false, icon: Int, enabled: Boolean = true, action: () -> Unit,
 ) {
     DropdownMenuItem(text = { Text(label) }, onClick = { close(); action() },
-        leadingIcon = icon?.let { { Icon(painterResource(it), contentDescription = null) } },
+        enabled = enabled,
+        leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
         colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error,
             leadingIconColor = MaterialTheme.colorScheme.error)
         else MenuDefaults.itemColors())
