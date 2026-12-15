@@ -46,7 +46,7 @@ class WeekScheduleTest {
         val now = Instant.parse("2026-12-13T12:00:00Z")
         for (day in listOf(2, 12, 13, 14)) {
             val date = LocalDate(2026, 12, day)
-            core.saveEvent(Event("事件 $day", "", listOf(EventRule(date..date, EventDaySchedule.AllDay, Recurrence.Daily))))
+            core.saveEvent(Event("事件 $day", "", listOf(EventRule.Once(date, EventDaySchedule.AllDay))))
         }
         core.saveTodo(Todo("周一待办", "", Instant.parse("2026-12-14T10:00:00Z"), TodoStatus.INCOMPLETE))
         fun state(option: RangeOption, first: DayOfWeek) = core.agenda(

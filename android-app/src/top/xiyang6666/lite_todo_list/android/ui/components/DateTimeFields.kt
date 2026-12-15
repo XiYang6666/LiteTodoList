@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,13 +32,14 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlinx.datetime.DateTimeUnit
+import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
-import kotlinx.datetime.plus
 import kotlinx.datetime.LocalDateRange
 import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
-import top.xiyang6666.lite_todo_list.android.calendar.monthWindow
+import top.xiyang6666.lite_todo_list.android.calendar.MONTH_PAGE_COUNT
+import top.xiyang6666.lite_todo_list.android.calendar.monthAtPage
+import top.xiyang6666.lite_todo_list.android.calendar.monthPage
 
 @Composable
 internal fun DateField(label: String, date: LocalDate, enabled: Boolean = true, onSelect: (LocalDate) -> Unit) {
@@ -54,13 +58,17 @@ internal fun DateField(label: String, date: LocalDate, enabled: Boolean = true, 
 @Composable
 private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Unit, onSelect: (LocalDate) -> Unit) {
     var selectedText by rememberSaveable { mutableStateOf(initial.toString()) }
-    var monthText by rememberSaveable { mutableStateOf(monthWindow(initial).start.toString()) }
+    val pager = rememberPagerState(initial.monthPage) { MONTH_PAGE_COUNT }
+    val scope = rememberCoroutineScope()
+    fun moveMonth(delta: Int) {
+        scope.launch { pager.animateScrollToPage((pager.targetPage + delta).coerceIn(0, pager.pageCount - 1)) }
+    }
     var input by rememberSaveable { mutableStateOf(selectedText) }
     var keyboard by rememberSaveable { mutableStateOf(false) }
     var invalid by rememberSaveable { mutableStateOf(false) }
     var jump by rememberSaveable { mutableStateOf(false) }
     val selected = LocalDate.parse(selectedText)
-    val month = LocalDate.parse(monthText)
+    val month = monthAtPage(pager.currentPage)
     EditorForm(
         title = "选择$label",
         primaryLabel = stringResource(R.string.action_confirm),
@@ -81,29 +89,29 @@ private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Un
             } else {
                 Text(selected.shortLabel(), style = MaterialTheme.typography.titleLarge)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(enabled = month > LocalDate(1, 1, 1),
-                        onClick = { monthText = month.plus(-1, DateTimeUnit.MONTH).toString() }) { Text("上月") }
+                    TextButton(enabled = pager.currentPage > 0, onClick = { moveMonth(-1) }) { Text("上月") }
                     TextButton(
                         onClick = { jump = true },
                         modifier = Modifier.weight(1f),
                     ) { Text("${month.year}年${month.month.ordinal + 1}月") }
-                    TextButton(enabled = month < LocalDate(9999, 12, 1),
-                        onClick = { monthText = month.plus(1, DateTimeUnit.MONTH).toString() }) { Text("下月") }
+                    TextButton(enabled = pager.currentPage < pager.pageCount - 1, onClick = { moveMonth(1) }) { Text("下月") }
                 }
-                CalendarMonthGrid(month) { day, modifier ->
-                    val chosen = day == selected
-                    Surface(
-                        selected = chosen,
-                        onClick = { selectedText = day.toString() },
-                        modifier = modifier.semantics { contentDescription = day.shortLabel() },
-                        shape = MaterialTheme.shapes.medium,
-                        color = animateColorAsState(
-                            if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            animationSpec = tween(FADE_MS),
-                        ).value,
-                    ) {
-                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                            Text(day.day.toString())
+                HorizontalPager(pager, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
+                    CalendarMonthGrid(monthAtPage(page)) { day, modifier ->
+                        val chosen = day == selected
+                        Surface(
+                            selected = chosen,
+                            onClick = { selectedText = day.toString() },
+                            modifier = modifier.semantics { contentDescription = day.shortLabel() },
+                            shape = MaterialTheme.shapes.medium,
+                            color = animateColorAsState(
+                                if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                animationSpec = tween(FADE_MS),
+                            ).value,
+                        ) {
+                            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                                Text(day.day.toString())
+                            }
                         }
                     }
                 }
@@ -113,7 +121,7 @@ private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Un
             if (keyboard) {
                 parseDateInput(input)?.let {
                     selectedText = it.toString()
-                    monthText = monthWindow(it).start.toString()
+                    pager.requestScrollToPage(it.monthPage)
                 }
             } else input = selectedText
             invalid = false
@@ -121,7 +129,7 @@ private fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Un
         }) { Text(if (keyboard) "使用日历" else stringResource(R.string.use_keyboard)) }
     }
     if (jump) CalendarJumpForm(month, chooseMonth = true, close = { jump = false }) { year, monthNumber ->
-        monthText = LocalDate(year, monthNumber, 1).toString()
+        pager.requestScrollToPage(LocalDate(year, monthNumber, 1).monthPage)
         jump = false
     }
 }

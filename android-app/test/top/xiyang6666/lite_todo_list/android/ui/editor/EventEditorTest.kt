@@ -18,10 +18,16 @@ import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
 import top.xiyang6666.lite_todo_list.android.ui.components.dateRange
 import top.xiyang6666.lite_todo_list.android.ui.components.dialTime
 import top.xiyang6666.lite_todo_list.android.ui.components.timeLabel
+import top.xiyang6666.lite_todo_list.android.ui.agenda.editBaseline
+import top.xiyang6666.lite_todo_list.core.RecordEdit
+import top.xiyang6666.lite_todo_list.core.EditResult
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
+import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
+import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,6 +38,117 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class EventEditorTest {
+    @Test
+    fun templatesOfferOnlyDatesAndRepeatAsCopiesAndCountActiveLinksOnce() {
+        val now = Instant.parse("2026-12-13T12:00:00Z")
+        val core = LiteTodoListCore(clock = object : kotlin.time.Clock { override fun now() = now })
+        val date = LocalDate(2026, 12, 14)
+        val range = core.saveSharedTime(SharedDateRange("学期", date..date))
+        val repeat = core.saveSharedTime(SharedRecurrence("每日", Recurrence.Daily))
+        val rule = TodoPublicationRule(FieldValue.Reference(range), FieldValue.Reference(repeat), setOf(LocalTime(8, 0)))
+        val id = core.saveTodoTemplate(TodoTemplate("上课", "", listOf(rule, rule), "UTC", DeadlineRule.Elapsed(30.minutes)))
+        fun agenda() = core.agenda(HomeFilters(), CalendarSelection(), now, TimeZone.UTC)
+        val active = agenda()
+        assertEquals(LinkCounts(0, 1), active.linkCounts(range))
+        assertEquals("已关联 1 个待办模板", active.linkCounts(repeat).label)
+        assertTrue(active.choices(TimeKind.SLOT, TimeSource.TEMPLATES).isEmpty())
+        for (kind in listOf(TimeKind.DATES, TimeKind.REPEAT)) {
+            val choices = active.choices(kind, TimeSource.TEMPLATES)
+            assertEquals(2, choices.size)
+            assertTrue(choices.all { it.id == null && it.time.kind == kind })
+        }
+        core.stopTodoTemplate(id)
+        assertEquals("未关联", agenda().linkCounts(range).label)
+        assertTrue(agenda().choices(TimeKind.DATES, TimeSource.TEMPLATES).isEmpty())
+    }
+
+    @Test
+    fun newRulesStartOnceAndKeepBothDatesAcrossSwitchesAndRestoration() {
+        val today = LocalDate(2026, 12, 13)
+        val tomorrow = LocalDate(2026, 12, 14)
+        val initial = RuleDatesDraft.initial(null, EventResolver(), today)
+        assertEquals(false, initial.recurring)
+        assertEquals(today, initial.date)
+        val repeat = initial.copy(date = tomorrow).selectRecurring()
+        assertEquals(tomorrow.toString(), repeat.from)
+        assertEquals(repeat.from, repeat.through)
+        val changed = repeat.copy(from = today.toString())
+        val once = changed.selectOnce(today)
+        assertEquals(tomorrow, once.date)
+        val restored = Json.decodeFromString<RuleDatesDraft>(Json.encodeToString(once))
+        assertEquals(changed, restored.selectRecurring())
+        val range = kotlin.uuid.Uuid.random()
+        val linked = EventRule.Recurring(FieldValue.Reference(range), EventDaySchedule.AllDay, FieldValue.Literal(Recurrence.Daily))
+        val resolver = EventResolver(mapOf(range to SharedDateRange("学期", tomorrow..tomorrow)))
+        val edited = RuleDatesDraft.initial(linked, resolver, today)
+        assertTrue(edited.recurring)
+        assertEquals(tomorrow.toString(), edited.from)
+        assertEquals(tomorrow, edited.selectOnce(tomorrow).date)
+    }
+
+    @Test
+    fun onceOffersOnlySlotsAndIgnoresHiddenCopyOptions() {
+        val today = LocalDate(2026, 12, 13)
+        val tomorrow = LocalDate(2026, 12, 14)
+        val slots = EventDaySchedule.TimeSlots(listOf(eventTimeSlot("09:00", "10:00")))
+        val once = EventRule.Once(tomorrow, slots)
+        assertEquals("2026年12月14日", once.dateSummary(EventResolver()))
+        assertNull(once.copySelection(today, dates = false, slots = false, repeat = true))
+        assertEquals(EventRule.Once(today, slots), once.copySelection(today, false, true, true))
+        assertEquals(EventRule.Once(tomorrow), once.copySelection(today, true, false, false))
+        val recurring = EventRule.Recurring(tomorrow..tomorrow, slots, Recurrence.Daily)
+        assertEquals(EventRule.Recurring(today..today, EventDaySchedule.AllDay, Recurrence.Daily),
+            recurring.copySelection(today, false, false, true))
+        val core = LiteTodoListCore()
+        core.saveEvent(Event("会议", "", listOf(once), "UTC"))
+        val agenda = core.agenda(HomeFilters(), CalendarSelection(), Instant.parse("2026-12-13T12:00:00Z"), TimeZone.UTC)
+        assertEquals(1, agenda.choices(TimeKind.SLOT, TimeSource.EVENTS).size)
+        assertTrue(agenda.choices(TimeKind.DATES, TimeSource.EVENTS).isEmpty())
+        assertTrue(agenda.choices(TimeKind.REPEAT, TimeSource.EVENTS).isEmpty())
+    }
+
+    @Test
+    fun savingPrefilledSlotCreatesIndependentSharedTimeAndKeepsEditProtection() {
+        val core = LiteTodoListCore()
+        val seed = SharedTimeSlot("时段", eventTimeSlot("09:00", "10:00"))
+        val named = seed.copy(name = "上午")
+        val result = core.saveEdited(null, editBaseline(null, seed), RecordEdit.Time(named)) as EditResult.Saved
+        val copy = core.saveEdited(null, editBaseline(null, named), RecordEdit.Time(named)) as EditResult.Saved
+        assertTrue(copy.id != result.id)
+        core.archiveSharedTime(result.id, true)
+        assertTrue(core.saveEdited(result.id, editBaseline(result.id, named), RecordEdit.Time(seed)) is EditResult.Changed)
+        assertEquals(named, core.sharedTimes[copy.id])
+    }
+
+    @Test
+    fun mixedSlotsKeepTheirOwnNamesPrecisionAndMissingReferences() {
+        val id = kotlin.uuid.Uuid.random()
+        val missing = kotlin.uuid.Uuid.random()
+        val wrong = kotlin.uuid.Uuid.random()
+        val resolver = EventResolver(mapOf(
+            id to SharedTimeSlot("晚课", eventTimeSlot("23:30:17.125", "24:00")),
+            wrong to SharedRecurrence("其他类型", Recurrence.Daily),
+        ))
+        val day = LocalDate(2026, 12, 14)
+        val slots = EventDaySchedule.TimeSlots(listOf(
+            FieldValue.Reference(id), FieldValue.Literal(eventTimeSlot("09:00", "10:00")),
+            FieldValue.Reference(missing), FieldValue.Reference(wrong), FieldValue.Reference(id),
+        ))
+        val rule = EventRule.Once(day, slots)
+        assertEquals("23:30:17.125–24:00 · 关联 晚课、09:00–10:00、关联时段不可用、关联时段不可用、23:30:17.125–24:00 · 关联 晚课",
+            rule.timeSummary(resolver))
+        assertEquals("全天", rule.copy(daySchedule = EventDaySchedule.AllDay).timeSummary(resolver))
+    }
+
+    @Test
+    fun timeFieldsStackWhenThereIsNotEnoughSpaceForBothValues() {
+        assertTrue(!stackTimeFields(228f, 1f, "08:00", "09:00"))
+        assertTrue(stackTimeFields(188f, 1f, "08:00", "09:00"))
+        assertTrue(stackTimeFields(252f, 1.4f, "08:00", "09:00"))
+        assertTrue(stackTimeFields(272f, 2f, "08:00", "09:00"))
+        assertTrue(stackTimeFields(272f, 1f, "23:30:17.125", "24:00"))
+    }
+
     @Test
     fun searchingSlotsKeepsOriginalPositionsAcrossQueriesAndDuplicateNames() {
         val choices = listOf("Morning", "Evening", "Evening").map {
@@ -61,12 +178,12 @@ class EventEditorTest {
         val repeat = core.saveSharedTime(SharedRecurrence("Daily", Recurrence.Daily))
         val schedule = EventDaySchedule.TimeSlots(listOf(FieldValue.Reference(slot),
             FieldValue.Literal(eventTimeSlot("12:00", "13:00"))))
-        val rule = EventRule(FieldValue.Reference(range), schedule, FieldValue.Reference(repeat))
+        val rule = EventRule.Recurring(FieldValue.Reference(range), schedule, FieldValue.Reference(repeat))
         core.saveEvent(Event("Class", "", listOf(rule), "UTC"))
         val initial = refresh(CalendarMode.WEEK)
         assertEquals(2, initial.todayEvents.size)
-        assertEquals(slot, initial.choices(TimeKind.SLOT, true).single().id)
-        assertEquals(listOf(null, null), initial.choices(TimeKind.SLOT, false).map { it.id })
+        assertEquals(slot, initial.choices(TimeKind.SLOT, TimeSource.LIBRARY).single().id)
+        assertEquals(listOf(null, null), initial.choices(TimeKind.SLOT, TimeSource.EVENTS).map { it.id })
         val copy = initial.resolver.resolve(rule)!!.literal()
         core.saveEvent(Event("Copy", "", listOf(copy), "UTC"))
         core.saveSharedTime(SharedDateRange("Term", tomorrow..tomorrow), range)
@@ -74,11 +191,11 @@ class EventEditorTest {
         core.archiveSharedTime(slot, true)
         for (mode in listOf(CalendarMode.WEEK, CalendarMode.MONTH)) {
             val updated = refresh(mode)
-            assertTrue(updated.choices(TimeKind.SLOT, true).isEmpty())
-            assertEquals(4, updated.choices(TimeKind.SLOT, false).size)
+            assertTrue(updated.choices(TimeKind.SLOT, TimeSource.LIBRARY).isEmpty())
+            assertEquals(4, updated.choices(TimeKind.SLOT, TimeSource.EVENTS).size)
             assertEquals(listOf("Copy", "Copy"), updated.todayEvents.map { it.title })
             assertEquals(listOf("Class", "Class"), updated.eventsOn(tomorrow).map { it.title })
-            assertEquals("14:00–15:00、12:00–13:00", rule.timeSummary(updated.resolver))
+            assertEquals("14:00–15:00 · 关联 Lesson（已归档）、12:00–13:00", rule.timeSummary(updated.resolver))
             assertEquals("09:00–10:00、12:00–13:00", copy.timeSummary(updated.resolver))
         }
     }
@@ -136,13 +253,13 @@ class EventEditorTest {
         val now = Instant.parse("2026-12-10T12:00:00Z")
         val day = LocalDate(2026, 12, 10)
         fun agenda() = core.agenda(HomeFilters(), CalendarSelection(), now, TimeZone.UTC)
-        val original = Event("会议", "", listOf(EventRule(day..day, EventDaySchedule.AllDay, Recurrence.Daily)))
+        val original = Event("会议", "", listOf(EventRule.Once(day, EventDaySchedule.AllDay)))
         val id = core.saveEvent(original)
         assertEquals(id, agenda().eventDefinitions.single().meta.id)
         assertEquals(1, agenda().todayEvents.size)
 
         val times = EventDaySchedule.TimeSlots(listOf(eventTimeSlot("09:00", "10:00"), eventTimeSlot("15:00", "16:00")))
-        val edited = original.copy(title = "例会", rules = listOf(original.rules.single().copy(daySchedule = times)),
+        val edited = original.copy(title = "例会", rules = listOf(EventRule.Once(day, times)),
             zoneId = "UTC")
         core.saveEvent(edited, id)
         val state = agenda()
@@ -161,8 +278,8 @@ class EventEditorTest {
         val today = LocalDate(2026, 12, 10)
         val tomorrow = LocalDate(2026, 12, 11)
         val schedule = EventDaySchedule.TimeSlots(listOf(eventTimeSlot("15:30", "16:30")))
-        core.saveEvent(Event("跨日会议", "", listOf(EventRule(today..today, schedule, Recurrence.Daily)), "UTC"))
-        core.saveEvent(Event("明天的安排", "", listOf(EventRule(tomorrow..tomorrow, EventDaySchedule.AllDay, Recurrence.Daily))))
+        core.saveEvent(Event("跨日会议", "", listOf(EventRule.Once(today, schedule)), "UTC"))
+        core.saveEvent(Event("明天的安排", "", listOf(EventRule.Once(tomorrow, EventDaySchedule.AllDay))))
         val state = core.agenda(HomeFilters(events = HomeRange(RangeOption.CUSTOM, tomorrow..tomorrow)),
             CalendarSelection(), Instant.parse("2026-12-10T12:00:00Z"), TimeZone.of("Asia/Shanghai"))
         assertEquals(listOf("跨日会议"), state.todayEvents.map { it.title })

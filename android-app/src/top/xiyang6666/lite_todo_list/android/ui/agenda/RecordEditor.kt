@@ -16,6 +16,9 @@ import top.xiyang6666.lite_todo_list.core.RecordEdit
 import top.xiyang6666.lite_todo_list.core.sync.RecordValue
 import kotlin.uuid.Uuid
 
+// New shared times can be prefilled from an event or a copy without an existing record.
+internal fun editBaseline(id: Uuid?, initial: RecordValue?): RecordValue? = if (id == null) null else initial
+
 internal data class EditAttempt(
     val token: String, val draft: RecordEdit, val result: EditResult? = null, val error: String? = null,
 ) {
@@ -49,7 +52,7 @@ internal fun RecordEditor(
     fun dismiss() = actions.clearEdit(token)
     key(baseline) {
         content(original, EditorSave(saving = attempt?.saving == true, error = attempt?.error)) {
-            actions.submitEdit(token, owner, id, original, it)
+            actions.submitEdit(token, owner, id, editBaseline(id, original), it)
         }
     }
     var showConflict by remember { mutableStateOf(false) }

@@ -26,6 +26,30 @@ import kotlin.time.Instant
 
 class RecurrenceTest {
     @Test
+    fun onceIncludesBothQueryBoundariesAndDeduplicatesSharedOccurrences() {
+        val before = LocalDate(2026, 12, 12)
+        val day = LocalDate(2026, 12, 13)
+        val after = LocalDate(2026, 12, 14)
+        val once = EventRule.Once(day)
+        val event = Event("Holiday", "", listOf(once))
+        for (query in listOf(before..day, day..after, day..day)) {
+            assertEquals(listOf<EventOccurrence>(EventOccurrence.AllDay(day)), event.occurrences(query))
+        }
+        assertTrue(event.occurrences(before..before).isEmpty())
+        assertTrue(event.occurrences(after..after).isEmpty())
+        val slots = EventDaySchedule.TimeSlots(listOf(
+            DayTimeSlot(LocalTime(23, 0), 1.hours), DayTimeSlot(LocalTime(9, 0), 1.hours),
+        ))
+        val timed = EventRule.Once(day, slots)
+        assertFailsWith<IllegalArgumentException> { event.copy(rules = listOf(timed)) }
+        val mixed = event.copy(rules = listOf(timed, once, EventRule.Recurring(day..day, slots, Recurrence.Daily)), zoneId = "UTC")
+        val occurrences = mixed.occurrences(before..after)
+        assertEquals(3, occurrences.size)
+        assertEquals(listOf("2026-12-13T09:00:00Z", "2026-12-13T23:00:00Z"),
+            occurrences.filterIsInstance<EventOccurrence.Timed>().map { it.start.toString() })
+    }
+
+    @Test
     fun todoAndEventUseTheRuleStartAsAnchorForTheSameQueryWindow() {
         val dates = LocalDate(2026, 12, 7)..LocalDate(2026, 12, 27)
         val query = LocalDate(2026, 12, 14)..dates.endInclusive
@@ -34,7 +58,7 @@ class RecurrenceTest {
             RecurrenceCondition.Include(DateSelector.DaysOfWeek(setOf(DayOfWeek.MONDAY))),
         ))))
         val matched = LocalDate(2026, 12, 21)
-        val event = Event("Training", "", listOf(EventRule(dates, EventDaySchedule.AllDay, recurrence)))
+        val event = Event("Training", "", listOf(EventRule.Recurring(dates, EventDaySchedule.AllDay, recurrence)))
         assertEquals(listOf(matched), event.occurrences(query).map { it.date })
 
         val core = LiteTodoListCore(clock = object : Clock {
@@ -65,8 +89,8 @@ class RecurrenceTest {
             DayTimeSlot(LocalTime(9, 0), 1.hours),
             DayTimeSlot(LocalTime(15, 0), 1.hours),
         ))
-        val timed = EventRule(dates, slots, recurrence)
-        val allDay = EventRule(dates, EventDaySchedule.AllDay, recurrence)
+        val timed = EventRule.Recurring(dates, slots, recurrence)
+        val allDay = EventRule.Recurring(dates, EventDaySchedule.AllDay, recurrence)
         val event = Event("Training", "", listOf(timed, allDay, timed), "Asia/Shanghai")
 
         val instances = event.occurrences(dates)
@@ -82,7 +106,7 @@ class RecurrenceTest {
         val recurrence = Recurrence(listOf(
             RecurrenceConditionGroup(listOf(RecurrenceCondition.Include(DateSelector.DaysOfMonth(setOf(31))))),
         ))
-        val event = Event("Month end", "", listOf(EventRule(dates, EventDaySchedule.AllDay, recurrence)))
+        val event = Event("Month end", "", listOf(EventRule.Recurring(dates, EventDaySchedule.AllDay, recurrence)))
         assertEquals(listOf(LocalDate(2028, 1, 31), dates.endInclusive), event.occurrences(dates).map { it.date })
     }
 
@@ -93,7 +117,7 @@ class RecurrenceTest {
         fun occurrence(date: LocalDate, time: LocalTime): List<EventOccurrence> {
             val schedule = EventDaySchedule.TimeSlots(listOf(DayTimeSlot(time, 1.hours)))
             val event = Event("Clock change", "",
-                listOf(EventRule(date..date, schedule, Recurrence.Daily)), "America/New_York")
+                listOf(EventRule.Once(date, schedule)), "America/New_York")
             return event.occurrences(date..date)
         }
 

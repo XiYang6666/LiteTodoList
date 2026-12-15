@@ -52,12 +52,28 @@ import kotlin.uuid.Uuid
 import top.xiyang6666.lite_todo_list.core.RecordEdit
 import top.xiyang6666.lite_todo_list.core.model.Todo
 
-private enum class Page(val title: String, val icon: Int) {
-    HOME("首页", R.drawable.nav_home),
-    TODOS("待办", R.drawable.nav_todos),
-    TEMPLATES("模板", R.drawable.nav_templates),
-    EVENTS("事件", R.drawable.nav_events),
-    CALENDAR("日历", R.drawable.nav_calendar),
+internal enum class Page(val title: String) {
+    HOME("首页"),
+    TODOS("待办"),
+    TEMPLATES("模板"),
+    EVENTS("事件"),
+    CALENDAR("日历"),
+}
+
+private val Page.icon: Int
+    get() = when (this) {
+        Page.HOME -> R.drawable.nav_home
+        Page.TODOS -> R.drawable.nav_todos
+        Page.TEMPLATES -> R.drawable.nav_templates
+        Page.EVENTS -> R.drawable.nav_events
+        Page.CALENDAR -> R.drawable.nav_calendar
+    }
+
+internal class AgendaNavigationState(targetPage: Int, settledPage: Int) {
+    val selected = Page.entries[targetPage]
+    val showCreateButton = selected != Page.CALENDAR
+    // 等滑动结束再把横向手势交给日历，避免中途取消当前拖动。
+    val canSwipe = settledPage != Page.CALENDAR.ordinal
 }
 
 private enum class TodoFilter(val label: String, val status: TodoStatus? = null) {
@@ -102,7 +118,7 @@ private fun AgendaTopBar(
                         closeMenu()
                         if (state.connection == null || state.workspaceMismatch) open("syncSettings") else sync()
                     })
-                if (agenda != null && page == Page.EVENTS) {
+                if (agenda != null && (page == Page.EVENTS || page == Page.TEMPLATES)) {
                     MenuAction(stringResource(R.string.manage_shared_time), closeMenu) { open("sharedTime") }
                 }
                 if (agenda != null) MenuAction(stringResource(R.string.manage_categories), closeMenu) { open("categories") }
@@ -156,7 +172,7 @@ private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 AnimatedContent(page, transitionSpec = {
-                    (fadeIn(tween(130, 70)) + slideInVertically { it / 4 }) togetherWith
+                    (fadeIn(tween(130)) + slideInVertically { it / 4 }) togetherWith
                         (fadeOut(tween(90)) + slideOutVertically { -it / 4 }) using
                         SizeTransform { _, _ -> spring(dampingRatio = 0.9f, stiffness = 650f) }
                 }) {
@@ -218,7 +234,8 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
     val scope = rememberCoroutineScope()
     val pageStates = rememberSaveableStateHolder()
     val pager = rememberPagerState { Page.entries.size }
-    val page = Page.entries[pager.settledPage]
+    val navigation = AgendaNavigationState(pager.targetPage, pager.settledPage)
+    val page = navigation.selected
     val threshold = with(LocalDensity.current) { 56.dp.toPx() }
     var drag by remember { mutableFloatStateOf(0f) }
     var todoFilter by rememberSaveable { mutableStateOf(TodoFilter.INCOMPLETE) }
@@ -271,7 +288,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 }
                 else -> {
                     val history = (original as? RecordValue.TodoTemplateHistory)?.history
-                    TemplateEditor(agenda.today, agenda.zone, history, save,
+                    TemplateEditor(agenda, actions, history, save,
                         rememberCategoryPicker(history?.lastTemplate?.categoryId ?: defaultCategory, actions), close) {
                         submit(RecordEdit.Template(it))
                     }
@@ -291,7 +308,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 onDragStopped = { velocity ->
                     val distance = if (kotlin.math.abs(velocity) > threshold * 12) velocity else drag
                     if (kotlin.math.abs(distance) > threshold) {
-                        val next = pager.settledPage + if (distance < 0) 1 else -1
+                        val next = pager.targetPage + if (distance < 0) 1 else -1
                         if (next in Page.entries.indices) pager.animateScrollToPage(next)
                     }
                 },
@@ -307,8 +324,11 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             var lastPage by remember { mutableStateOf(Page.HOME) }
-            if (page != Page.CALENDAR) SideEffect { lastPage = page }
-            CreateButton(if (page == Page.CALENDAR) lastPage else page, agenda != null && todoView == null && page != Page.CALENDAR) { open(it) }
+            if (navigation.showCreateButton) SideEffect { lastPage = page }
+            CreateButton(
+                if (navigation.showCreateButton) page else lastPage,
+                agenda != null && todoView == null && navigation.showCreateButton,
+            ) { open(it) }
         },
     ) { padding ->
         if (agenda == null) {
@@ -326,7 +346,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 } else HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = page != Page.CALENDAR && dialog == null && todoView == null,
+                    userScrollEnabled = navigation.canSwipe && dialog == null && todoView == null,
                 ) { index ->
                     val destination = Page.entries[index]
                     if (destination == Page.CALENDAR) {
@@ -379,7 +399,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                     if (template.description.isNotBlank()) Text(template.description)
                     Text("时区 ${template.zoneId}")
                     Text(stringResource(R.string.publication_rule), style = MaterialTheme.typography.titleMedium)
-                    template.rules.forEach { PublicationRuleSummary(it, showConditions = true) }
+                    template.rules.forEach { PublicationRuleSummary(it, showConditions = true, resolver = if (active) agenda.resolver else null) }
                     Text(stringResource(R.string.deadline_rule), style = MaterialTheme.typography.titleMedium)
                     Text(DeadlineDraft.from(template.deadlineRule).summary())
                 }

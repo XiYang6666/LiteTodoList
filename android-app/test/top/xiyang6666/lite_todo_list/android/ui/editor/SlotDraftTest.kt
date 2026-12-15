@@ -29,7 +29,7 @@ class SlotDraftTest {
         val restored = requireNotNull(SlotDraftSaver.restore(encoded))
         val schedule = restored.toSchedule()
         assertEquals(listOf<FieldValue<DayTimeSlot>>(FieldValue.Reference(id)), schedule.slots)
-        val rule = EventRule(FieldValue.Reference(range), schedule, FieldValue.Reference(recurrence))
+        val rule = EventRule.Recurring(FieldValue.Reference(range), schedule, FieldValue.Reference(recurrence))
         val event = Event("课程", "", listOf(rule), "Asia/Shanghai")
         val saved = Json.decodeFromString<Event>(Json.encodeToString(event)).rules.single()
         assertEquals(rule, saved)

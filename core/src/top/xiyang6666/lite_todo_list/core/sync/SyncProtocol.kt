@@ -59,8 +59,10 @@ data class SyncOperation(
     val recordId: Uuid,
     val baseVersion: Long?,
     val value: RecordValue?,
+    val sharedEditAt: Instant? = null,
 ) {
     init {
+        require(sharedEditAt == null || value is SharedTime)
         require((recordId == CATEGORY_ORDER_ID) == (value is RecordValue.CategoryOrder))
         require(baseVersion == null || baseVersion > 0)
         require(if (recordId == SETTINGS_ID) value is RecordValue.Settings else value !is RecordValue.Settings)

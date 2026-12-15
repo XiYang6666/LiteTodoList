@@ -51,12 +51,12 @@ class EditorLabelsTest {
         val dates = day..LocalDate(2027, 1, 1)
         val days = DateSelector.DaysOfWeek(setOf(DayOfWeek.SUNDAY, DayOfWeek.MONDAY))
         val weekly = Recurrence(listOf(RecurrenceConditionGroup(listOf(RecurrenceCondition.Include(days)))))
-        val event = EventRule(FieldValue.Literal(dates), EventDaySchedule.AllDay, FieldValue.Literal(weekly))
+        val event = EventRule.Recurring(FieldValue.Literal(dates), EventDaySchedule.AllDay, FieldValue.Literal(weekly))
         val publication = TodoPublicationRule(dates, weekly, setOf(LocalTime(9, 30)))
         assertEquals("2026年12月31日", (day..day).shortLabel())
         assertEquals("2026年12月31日 至 2027年1月1日", event.dateSummary(EventResolver()))
-        assertEquals(publication.dateRange.shortLabel(), event.dateSummary(EventResolver()))
-        assertEquals("周一、周日", publication.recurrence.summaryLabel(false))
+        assertEquals(publication.dates.shortLabel(), event.dateSummary(EventResolver()))
+        assertEquals("周一、周日", publication.repeat.summaryLabel(false))
         assertEquals("每天", Recurrence.Daily.summaryLabel(true))
         val advanced = Recurrence(listOf(RecurrenceConditionGroup(listOf(
             RecurrenceCondition.Include(DateSelector.DaysOfMonth(setOf(1, 15))),

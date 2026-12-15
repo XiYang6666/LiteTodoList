@@ -198,7 +198,8 @@ class CalendarServerTest {
             )),
         ))
         val event = Event("Planning", "", rules = listOf(
-            EventRule(eventDate..LocalDate(2026, 12, 13), EventDaySchedule.AllDay, recurrence),
+            EventRule.Once(eventDate),
+            EventRule.Recurring(eventDate..LocalDate(2026, 12, 13), EventDaySchedule.AllDay, recurrence),
         ))
         val eventId = Uuid.random()
         val eventValue = RecordValue.Event(event)

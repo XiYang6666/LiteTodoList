@@ -31,6 +31,7 @@ data class PendingEdit(
     val submitted: Boolean = true,
     // Retained for persisted pending lists from earlier versions.
     val todoDeletion: Boolean = false,
+    val ordered: Boolean = false,
 )
 
 @Serializable

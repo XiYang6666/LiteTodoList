@@ -2,11 +2,24 @@ package top.xiyang6666.lite_todo_list.android.ui.components
 
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import top.xiyang6666.lite_todo_list.android.calendar.MONTH_PAGE_COUNT
+import top.xiyang6666.lite_todo_list.android.calendar.monthAtPage
+import top.xiyang6666.lite_todo_list.android.calendar.monthPage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class CalendarMonthGridTest {
+    @Test
+    fun monthPagesCrossYearsAndKeepTheEntirePickerRange() {
+        assertEquals(LocalDate(1, 1, 1), monthAtPage(0))
+        assertEquals(LocalDate(9999, 12, 1), monthAtPage(MONTH_PAGE_COUNT - 1))
+        val january = LocalDate(2024, 1, 31).monthPage
+        assertEquals(LocalDate(2023, 12, 1), monthAtPage(january - 1))
+        assertEquals(LocalDate(2024, 2, 1), monthAtPage(january + 1))
+        assertEquals(january + 1, LocalDate(2024, 2, 29).monthPage)
+    }
+
     @Test
     fun allWeekStartsAlignDatesAndKeepWholeRows() {
         for (month in listOf(LocalDate(2024, 2, 29), LocalDate(2026, 12, 31), LocalDate(2027, 1, 31))) {

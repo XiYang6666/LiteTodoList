@@ -32,7 +32,7 @@ class ScheduleQueueSyncTest {
     private val workspaceId = server.workspace("account").workspaceId
     private val transport = SyncTransport { server.exchange("account", it) }
     private val dates = LocalDate(2026, 12, 1)..LocalDate(2026, 12, 31)
-    private val event = Event("Training", "", listOf(EventRule(dates, EventDaySchedule.AllDay, Recurrence.Daily)))
+    private val event = Event("Training", "", listOf(EventRule.Recurring(dates, EventDaySchedule.AllDay, Recurrence.Daily)))
     private val publication = TodoPublicationRule(dates, Recurrence.Daily, setOf(LocalTime(9, 0)))
     private val template = TodoTemplate("Report", "", listOf(publication), "UTC", DeadlineRule.Elapsed(8.hours))
 

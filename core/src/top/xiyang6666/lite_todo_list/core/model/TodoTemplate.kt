@@ -34,7 +34,7 @@ data class TodoTemplate(
         val zone = TimeZone.of(zoneId)
         val start = after.toLocalDateTime(zone).date
         val upcoming = rules.flatMap { rule ->
-            rule.publications(start..rule.dateRange.endInclusive, zone)
+            rule.publications(start..rule.dates.endInclusive, zone)
                 .map { (_, publishAt) -> publishAt }
                 .filter { it > after }
                 .distinct()
@@ -62,19 +62,28 @@ data class TodoDeadlinePreview(val publishAt: Instant, val resolution: DeadlineR
 
 @Serializable
 data class TodoPublicationRule(
-    @Serializable(with = LocalDateRangeSerializer::class)
-    val dateRange: LocalDateRange,
-    val recurrence: Recurrence,
+    val dateRange: FieldValue<@Serializable(with = LocalDateRangeSerializer::class) LocalDateRange>,
+    val recurrence: FieldValue<Recurrence>,
     val times: Set<LocalTime>,
+    // Only linked fields need a frozen value. Historical publications never consult the live library.
+    @Serializable(with = LocalDateRangeSerializer::class) val linkedDates: LocalDateRange? = null,
+    val linkedRepeat: Recurrence? = null,
 ) {
+    constructor(dateRange: LocalDateRange, recurrence: Recurrence, times: Set<LocalTime>) :
+        this(FieldValue.Literal(dateRange), FieldValue.Literal(recurrence), times)
+
+    val dates get() = (dateRange as? FieldValue.Literal)?.value ?: requireNotNull(linkedDates)
+    val repeat get() = (recurrence as? FieldValue.Literal)?.value ?: requireNotNull(linkedRepeat)
+
     init {
-        require(!dateRange.isEmpty()) { "The rule date range cannot be empty" }
+        require(dateRange !is FieldValue.Literal || !dateRange.value.isEmpty())
+        require(linkedDates == null || !linkedDates.isEmpty())
         require(times.isNotEmpty()) { "A publication rule needs at least one time" }
     }
 
     internal fun publications(dates: LocalDateRange, zone: TimeZone): Sequence<Pair<LocalDate, Instant>> = sequence {
         val orderedTimes = times.sorted()
-        for (date in recurrence.matchingDates(dateRange, dates)) {
+        for (date in repeat.matchingDates(this@TodoPublicationRule.dates, dates)) {
             for (time in orderedTimes) {
                 val instant = LocalDateTime(date, time).scheduledInstant(zone) ?: continue
                 yield(date to instant)
@@ -98,6 +107,13 @@ data class TodoOccurrence(
 
 @Serializable
 data class TodoTemplateRevision(val effectiveAt: Instant, val template: TodoTemplate?) {
+    init {
+        template?.rules?.forEach { rule ->
+            require((rule.dateRange is FieldValue.Reference) == (rule.linkedDates != null))
+            require((rule.recurrence is FieldValue.Reference) == (rule.linkedRepeat != null))
+        }
+    }
+
     internal fun occurrences(
         templateId: Uuid,
         dates: LocalDateRange,

@@ -1,17 +1,10 @@
 package top.xiyang6666.lite_todo_list.android.ui.editor
 
-import androidx.compose.ui.res.stringResource
-import top.xiyang6666.lite_todo_list.android.R
-import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
-import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
-import top.xiyang6666.lite_todo_list.core.model.*
-import top.xiyang6666.lite_todo_list.core.sync.EventResolver
-import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaViewModel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryLabel
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -19,8 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.lazy.LazyListScope
-import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryPicker
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,30 +20,40 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
+import top.xiyang6666.lite_todo_list.android.R
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
 import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
 import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaListBlock
+import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaViewModel
+import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryLabel
+import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryPicker
 import top.xiyang6666.lite_todo_list.android.ui.agenda.EmptyLine
+import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
 import top.xiyang6666.lite_todo_list.android.ui.agenda.groupedAgendaRows
+import top.xiyang6666.lite_todo_list.android.ui.components.ActionLabel
 import top.xiyang6666.lite_todo_list.android.ui.components.ConfirmDiscard
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorBlock
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorError
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorForm
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
-import top.xiyang6666.lite_todo_list.android.ui.components.ActionLabel
+import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
 import top.xiyang6666.lite_todo_list.android.ui.components.MenuAction
 import top.xiyang6666.lite_todo_list.android.ui.components.MoreMenu
 import top.xiyang6666.lite_todo_list.android.ui.components.RuleCard
 import top.xiyang6666.lite_todo_list.android.ui.components.shortLabel
+import top.xiyang6666.lite_todo_list.core.model.*
 import top.xiyang6666.lite_todo_list.core.model.DayTimeSlot
 import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
-import kotlin.time.Duration.Companion.nanoseconds
+import top.xiyang6666.lite_todo_list.core.sync.EventResolver
+import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
 
 internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) -> Unit) {
     val entries = agenda.eventDefinitions.sortedBy { it.item.title }
@@ -67,8 +68,7 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) ->
                 Text(when {
                     rule == null -> "共 ${event.rules.size} 条事件规则"
                     agenda.resolver.resolve(rule) == null -> "共享时间不可用"
-                    rule.daySchedule is EventDaySchedule.TimeSlots -> rule.timeSummary(agenda.resolver)
-                    else -> rule.dateSummary(agenda.resolver) + " · 全天"
+                    else -> rule.heading(agenda.resolver) + " · " + rule.timeSummary(agenda.resolver)
                 }, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             },
             trailingContent = { EventMenu(id, open) },
@@ -117,7 +117,7 @@ internal fun EventEditor(
     val index = editing
     if (index != null) {
         EventRuleEditor(agenda, actions, rules.getOrNull(index) ?: seed?.let { Json.decodeFromString<EventRule>(it) },
-            { editing = null; seed = null }) { rule ->
+            index == rules.size, { editing = null; seed = null }) { rule ->
             val updated = rules.toMutableList()
             if (index == updated.size) updated.add(rule) else updated[index] = rule
             rulesJson = Json.encodeToString(updated)
@@ -169,9 +169,9 @@ internal fun EventEditor(
                 }) { EventRuleSummary(rule, agenda.resolver) }
             }
             FlowRow {
-                TextButton(onClick = { editing = rules.size }) { ActionLabel(R.drawable.ic_add, "添加事件规则") }
+                TextButton(onClick = { editing = rules.size }) { ActionLabel(R.drawable.ic_add, stringResource(R.string.add_event_rule)) }
                 if (agenda.eventDefinitions.isNotEmpty()) {
-                    TextButton({ copying = true }) { ActionLabel(R.drawable.ic_content_copy, "从已有事件复制") }
+                    TextButton({ copying = true }) { ActionLabel(R.drawable.ic_content_copy, stringResource(R.string.rule_copy_from)) }
                 }
             }
             EditorError("请至少添加一条事件规则".takeIf { errorField == "rules" })
@@ -181,21 +181,38 @@ internal fun EventEditor(
 }
 
 
+internal val EventRule.typeLabel get() = when (this) {
+    is EventRule.Once -> R.string.rule_once
+    is EventRule.Recurring -> R.string.rule_recurring
+}
+
+@Composable
+private fun EventRule.heading(resolver: EventResolver) =
+    stringResource(R.string.rule_summary, stringResource(typeLabel), dateSummary(resolver))
+
 @Composable
 internal fun EventRuleSummary(rule: EventRule, resolver: EventResolver, showConditions: Boolean = false) {
-    Text(rule.dateSummary(resolver))
-    Text(rule.timeSummary(resolver), style = MaterialTheme.typography.bodyMedium)
-    val recurrence = resolver.recurrence(rule.recurrence)
-    if (recurrence == null) Text("重复规则不可用")
-    else {
-        RecurrenceSummary(recurrence, showConditions)
-        if (showConditions) IntervalHint(recurrence, resolver.dates(rule.dateRange)?.start)
+    val recurring = rule as? EventRule.Recurring
+    val missingDates = recurring != null && resolver.dates(recurring.dateRange) == null
+    Text(rule.heading(resolver), color = if (missingDates) MaterialTheme.colorScheme.error else Color.Unspecified)
+    if (recurring != null) LinkedFieldLabel(recurring.dateRange, resolver, TimeKind.DATES)
+    when (val schedule = rule.daySchedule) {
+        EventDaySchedule.AllDay -> Text(stringResource(R.string.rule_all_day), style = MaterialTheme.typography.bodyMedium)
+        is EventDaySchedule.TimeSlots -> schedule.slots.forEach { field ->
+            Text(field.slotSummary(resolver), style = MaterialTheme.typography.bodyMedium,
+                color = if (resolver.slot(field) == null) MaterialTheme.colorScheme.error else Color.Unspecified)
+        }
     }
-    val links = listOf(rule.dateRange, rule.recurrence) +
-        (rule.daySchedule as? EventDaySchedule.TimeSlots)?.slots.orEmpty()
-    val names = links.filterIsInstance<FieldValue.Reference>().mapNotNull { resolver.library[it.id]?.name }
-    if (names.isNotEmpty()) Text("关联 · " + names.joinToString("、"), color = MaterialTheme.colorScheme.primary)
-    if (resolver.resolve(rule) == null) EditorError("共享时间不可用，这条事件规则暂不显示在日历中")
+    if (rule is EventRule.Recurring) {
+        val recurrence = resolver.recurrence(rule.recurrence)
+        if (recurrence == null) EditorError("重复规则不可用")
+        else {
+            RecurrenceSummary(recurrence, showConditions)
+            if (showConditions) IntervalHint(recurrence, resolver.dates(rule.dateRange)?.start)
+        }
+        LinkedFieldLabel(rule.recurrence, resolver, TimeKind.REPEAT)
+    }
+    if (resolver.resolve(rule) == null) EditorError(stringResource(R.string.rule_unavailable))
 }
 
 @Composable
@@ -207,16 +224,23 @@ internal fun IntervalHint(recurrence: Recurrence?, start: LocalDate?) {
     }
 }
 
-internal fun EventRule.dateSummary(resolver: EventResolver): String {
-    val dates = resolver.dates(dateRange) ?: return "日期范围不可用"
-    return dates.shortLabel()
+internal fun EventRule.dateSummary(resolver: EventResolver): String = when (this) {
+    is EventRule.Once -> date.shortLabel()
+    is EventRule.Recurring -> resolver.dates(dateRange)?.shortLabel() ?: "日期范围不可用"
+}
+
+internal fun DayTimeSlot.slotLabel(): String = "$start–${endLabel()}"
+
+internal fun FieldValue<DayTimeSlot>.slotSummary(resolver: EventResolver): String = when (this) {
+    is FieldValue.Literal -> value.slotLabel()
+    is FieldValue.Reference -> (resolver.library[id] as? SharedTimeSlot)?.let {
+        "${it.value.slotLabel()} · 关联 ${it.linkedName()}"
+    } ?: "关联时段不可用"
 }
 
 internal fun EventRule.timeSummary(resolver: EventResolver): String = when (val schedule = daySchedule) {
     EventDaySchedule.AllDay -> "全天"
-    is EventDaySchedule.TimeSlots -> schedule.slots.joinToString("、") { field ->
-        resolver.slot(field)?.let { "${it.start}–${it.endLabel()}" } ?: "时段不可用"
-    }
+    is EventDaySchedule.TimeSlots -> schedule.slots.joinToString("、") { it.slotSummary(resolver) }
 }
 
 private const val DAY_NANOS = 86_400_000_000_000L

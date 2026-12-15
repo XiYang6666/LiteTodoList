@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.core.sync
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.serialization.Serializable
 import top.xiyang6666.lite_todo_list.core.model.*
@@ -40,22 +41,54 @@ data class SharedTimeSlot(
 
 data class ResolvedEvent(val zoneId: String?, val rules: List<ResolvedEventRule>)
 
-data class ResolvedEventRule(
-    val dateRange: LocalDateRange,
-    val recurrence: Recurrence,
-    val slots: List<DayTimeSlot>?, // null denotes an all-day rule
-) {
-    fun literal() = EventRule(dateRange, slots?.let { EventDaySchedule.TimeSlots(it) }
-        ?: EventDaySchedule.AllDay, recurrence)
+sealed interface ResolvedEventRule {
+    val slots: List<DayTimeSlot>? // null denotes an all-day rule
+    fun matchingDates(query: LocalDateRange): Sequence<LocalDate>
+    fun literal(): EventRule
+
+    data class Once(val date: LocalDate, override val slots: List<DayTimeSlot>?) : ResolvedEventRule {
+        override fun matchingDates(query: LocalDateRange) = if (date in query) sequenceOf(date) else emptySequence()
+        override fun literal() = EventRule.Once(date, slots.schedule())
+    }
+
+    data class Recurring(
+        val dateRange: LocalDateRange,
+        val recurrence: Recurrence,
+        override val slots: List<DayTimeSlot>?,
+    ) : ResolvedEventRule {
+        override fun matchingDates(query: LocalDateRange) = recurrence.matchingDates(dateRange, query)
+        override fun literal() = EventRule.Recurring(dateRange, slots.schedule(), recurrence)
+    }
 }
+
+private fun List<DayTimeSlot>?.schedule() = this?.let { EventDaySchedule.TimeSlots(it) } ?: EventDaySchedule.AllDay
 
 fun Event.references(id: Uuid): Boolean = rules.any { rule ->
     val link = FieldValue.Reference(id)
-    rule.dateRange == link || rule.recurrence == link ||
+    (rule is EventRule.Recurring && (rule.dateRange == link || rule.recurrence == link)) ||
         (rule.daySchedule as? EventDaySchedule.TimeSlots)?.slots?.contains(link) == true
 }
 
-class EventResolver(val library: Map<Uuid, SharedTime> = emptyMap()) {
+fun TodoTemplate.references(id: Uuid): Boolean = rules.any {
+    it.dateRange == FieldValue.Reference(id) || it.recurrence == FieldValue.Reference(id)
+}
+
+/** Apply one library change, preserving unrelated snapshots and stopped histories. */
+fun TodoTemplateHistory.withSharedTime(id: Uuid, time: SharedTime, at: kotlin.time.Instant): TodoTemplateHistory {
+    val template = current ?: return this
+    if (!template.references(id)) return this
+    val link = FieldValue.Reference(id)
+    val rules = template.rules.map { rule ->
+        when {
+            rule.dateRange == link && time is SharedDateRange -> rule.copy(linkedDates = time.value)
+            rule.recurrence == link && time is SharedRecurrence -> rule.copy(linkedRepeat = time.value)
+            else -> rule
+        }
+    }
+    return if (rules == template.rules) this else revise(template.copy(rules = rules), at)
+}
+
+open class SharedTimeResolver(val library: Map<Uuid, SharedTime> = emptyMap()) {
     fun dates(field: FieldValue<LocalDateRange>) = when (field) {
         is FieldValue.Literal -> field.value
         is FieldValue.Reference -> (library[field.id] as? SharedDateRange)?.value
@@ -66,6 +99,27 @@ class EventResolver(val library: Map<Uuid, SharedTime> = emptyMap()) {
         is FieldValue.Reference -> (library[field.id] as? SharedRecurrence)?.value
     }
 
+    fun snapshot(rule: TodoPublicationRule): TodoPublicationRule? {
+        val dates = dates(rule.dateRange) ?: return null
+        val repeat = recurrence(rule.recurrence) ?: return null
+        return rule.copy(
+            linkedDates = dates.takeIf { rule.dateRange is FieldValue.Reference },
+            linkedRepeat = repeat.takeIf { rule.recurrence is FieldValue.Reference },
+        )
+    }
+
+    fun snapshot(template: TodoTemplate): TodoTemplate? =
+        template.copy(rules = template.rules.map { snapshot(it) ?: return null })
+
+    /** A new or rebased template may have been edited offline against an older library. */
+    fun refresh(history: TodoTemplateHistory, at: kotlin.time.Instant): TodoTemplateHistory {
+        val current = history.current ?: return history
+        val resolved = snapshot(current) ?: return history
+        return if (resolved == current) history else history.revise(resolved, at)
+    }
+}
+
+class EventResolver(library: Map<Uuid, SharedTime> = emptyMap()) : SharedTimeResolver(library) {
     fun slot(field: FieldValue<DayTimeSlot>) = when (field) {
         is FieldValue.Literal -> field.value
         is FieldValue.Reference -> (library[field.id] as? SharedTimeSlot)?.value
@@ -73,7 +127,12 @@ class EventResolver(val library: Map<Uuid, SharedTime> = emptyMap()) {
 
     fun resolve(rule: EventRule): ResolvedEventRule? {
         val slots = (rule.daySchedule as? EventDaySchedule.TimeSlots)?.slots?.map { slot(it) ?: return null }
-        return ResolvedEventRule(dates(rule.dateRange) ?: return null, recurrence(rule.recurrence) ?: return null, slots)
+        return when (rule) {
+            is EventRule.Once -> ResolvedEventRule.Once(rule.date, slots)
+            is EventRule.Recurring -> ResolvedEventRule.Recurring(
+                dates(rule.dateRange) ?: return null, recurrence(rule.recurrence) ?: return null, slots,
+            )
+        }
     }
 
     fun resolve(event: Event) = ResolvedEvent(event.zoneId, event.rules.mapNotNull { resolve(it) })

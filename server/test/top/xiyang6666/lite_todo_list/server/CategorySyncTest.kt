@@ -110,7 +110,7 @@ class CategorySyncTest {
         val rule = TodoPublicationRule(dates, Recurrence.Daily, setOf(LocalTime(9, 0)))
         val template = TodoTemplate("Daily", "", listOf(rule), "UTC", DeadlineRule.Elapsed(1.hours), a)
         val id = client.saveTodoTemplate(template)
-        client.saveEvent(Event("Meeting", "", listOf(EventRule(dates, EventDaySchedule.AllDay, Recurrence.Daily)), categoryId = a))
+        client.saveEvent(Event("Meeting", "", listOf(EventRule.Recurring(dates, EventDaySchedule.AllDay, Recurrence.Daily)), categoryId = a))
         now += 1.days
         client.saveTodoTemplate(template.copy(categoryId = b), id)
         client.synchronize(workspaceId, sync)

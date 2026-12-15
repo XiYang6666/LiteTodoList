@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
@@ -131,12 +133,16 @@ private fun FieldValueText(value: Any?, zone: TimeZone) {
         is TodoPublicationRule -> PublicationRuleSummary(value, true)
         is EventRule -> {
             // A local resolver cannot supply the remote version of a shared field.
-            FieldValueText(value.dateRange, zone)
+            Text(stringResource(value.typeLabel))
+            when (value) {
+                is EventRule.Once -> Text(value.date.shortLabel())
+                is EventRule.Recurring -> FieldValueText(value.dateRange, zone)
+            }
             when (val schedule = value.daySchedule) {
-                EventDaySchedule.AllDay -> Text("全天")
+                EventDaySchedule.AllDay -> Text(stringResource(R.string.rule_all_day))
                 is EventDaySchedule.TimeSlots -> schedule.slots.forEach { FieldValueText(it, zone) }
             }
-            FieldValueText(value.recurrence, zone)
+            if (value is EventRule.Recurring) FieldValueText(value.recurrence, zone)
         }
         is FieldValue.Reference -> Text("共享时间引用 · ${value.id}")
         is FieldValue.Literal<*> -> FieldValueText(value.value, zone)

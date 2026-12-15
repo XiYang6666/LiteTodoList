@@ -5,6 +5,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlin.uuid.Uuid
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encoding.Decoder
@@ -30,16 +31,29 @@ data class Event(
 }
 
 @Serializable
-data class EventRule(
-    val dateRange: FieldValue<@Serializable(with = LocalDateRangeSerializer::class) LocalDateRange>,
-    val daySchedule: EventDaySchedule,
-    val recurrence: FieldValue<Recurrence>,
-) {
-    constructor(dateRange: LocalDateRange, daySchedule: EventDaySchedule, recurrence: Recurrence) :
-        this(FieldValue.Literal(dateRange), daySchedule, FieldValue.Literal(recurrence))
+sealed interface EventRule {
+    val daySchedule: EventDaySchedule
 
-    init {
-        require(dateRange !is FieldValue.Literal || !dateRange.value.isEmpty()) { "The rule date range cannot be empty" }
+    @Serializable
+    @SerialName("once")
+    data class Once(
+        val date: LocalDate,
+        override val daySchedule: EventDaySchedule = EventDaySchedule.AllDay,
+    ) : EventRule
+
+    @Serializable
+    @SerialName("recurring")
+    data class Recurring(
+        val dateRange: FieldValue<@Serializable(with = LocalDateRangeSerializer::class) LocalDateRange>,
+        override val daySchedule: EventDaySchedule,
+        val recurrence: FieldValue<Recurrence>,
+    ) : EventRule {
+        constructor(dateRange: LocalDateRange, daySchedule: EventDaySchedule, recurrence: Recurrence) :
+            this(FieldValue.Literal(dateRange), daySchedule, FieldValue.Literal(recurrence))
+
+        init {
+            require(dateRange !is FieldValue.Literal || !dateRange.value.isEmpty()) { "The rule date range cannot be empty" }
+        }
     }
 }
 

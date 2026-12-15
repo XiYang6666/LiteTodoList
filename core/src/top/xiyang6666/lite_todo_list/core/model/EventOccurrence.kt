@@ -33,7 +33,7 @@ fun ResolvedEvent.occurrences(dates: LocalDateRange): List<EventOccurrence> {
     val zone = zoneId?.let(TimeZone::of)
     val occurrences = mutableSetOf<EventOccurrence>()
     for (rule in rules) {
-        for (date in rule.recurrence.matchingDates(rule.dateRange, dates)) {
+        for (date in rule.matchingDates(dates)) {
             when (val slots = rule.slots) {
                 null -> occurrences.add(EventOccurrence.AllDay(date))
                 else -> {

@@ -23,6 +23,106 @@ class SharedTimeSyncTest {
     private val dates = day..end
 
     @Test
+    fun keepingConcurrentTemplateEditKeepsTheLatestSharedRange() {
+        var instant = Instant.parse("2026-12-14T07:00:00Z")
+        val clock = object : Clock { override fun now() = instant }
+        val first = LiteTodoListCore(clock = clock)
+        val second = LiteTodoListCore(clock = clock)
+        val range = first.saveSharedTime(SharedDateRange("Dates", dates))
+        val rule = TodoPublicationRule(FieldValue.Reference(range), FieldValue.Literal(Recurrence.Daily), setOf(LocalTime(8, 0)))
+        val template = TodoTemplate("Read", "", listOf(rule), "UTC", DeadlineRule.Elapsed(1.hours))
+        val id = first.saveTodoTemplate(template)
+        first.synchronize(workspaceId, transport)
+        second.synchronize(workspaceId, transport)
+        instant += 1.hours
+        first.saveSharedTime(SharedDateRange("Dates", end..end), range)
+        first.synchronize(workspaceId, transport)
+        second.saveTodoTemplate(template.copy(title = "Read more"), id)
+        second.synchronize(workspaceId, transport)
+        second.resolveConflict(second.conflicts.single(), ConflictResolution.KEEP_LOCAL)
+        second.synchronize(workspaceId, transport)
+        first.synchronize(workspaceId, transport)
+        assertEquals(first.todoTemplateHistories, second.todoTemplateHistories)
+        assertEquals("Read more", first.todoTemplates.single().item.title)
+        assertEquals(end..end, first.todoTemplates.single().item.rules.single().dates)
+        assertEquals(2, first.calendarSnapshot(dates).todos.size)
+    }
+
+    @Test
+    fun linkedTemplateFreezesPublishedTasksAndReplaysOfflineChangesExactlyOnce() {
+        var instant = Instant.parse("2026-12-14T07:00:00Z")
+        val clock = object : Clock { override fun now() = instant }
+        val state = MemoryStateStore(ClientState())
+        val client = LiteTodoListCore(state, clock)
+        val range = client.saveSharedTime(SharedDateRange("Term", dates))
+        val repeat = client.saveSharedTime(SharedRecurrence("Days", Recurrence.Daily))
+        val rule = TodoPublicationRule(FieldValue.Reference(range), FieldValue.Reference(repeat), setOf(LocalTime(8, 0)))
+        val template = TodoTemplate("Read", "", listOf(rule), "UTC", DeadlineRule.Elapsed(1.hours))
+        val id = client.saveTodoTemplate(template)
+        instant = Instant.parse("2026-12-14T08:00:00Z")
+        client.saveSharedTime(SharedDateRange("Term", end..end), range)
+        client.setTodoStatus(TodoOccurrenceId(id, instant), TodoStatus.COMPLETED)
+        val alternate = Recurrence(listOf(RecurrenceConditionGroup(listOf(
+            RecurrenceCondition.Include(DateSelector.Every(2, Frequency.DAY)),
+        ))))
+        instant += 1.hours
+        client.saveSharedTime(SharedRecurrence("Days", alternate), repeat)
+        client.saveSharedTime(SharedRecurrence("Renamed", alternate), repeat)
+        client.archiveSharedTime(range, true)
+        val expected = client.todoTemplateHistories.single().item
+        assertEquals(3, expected.revisions.size)
+        assertEquals(dates, expected.revisions.first().template!!.rules.single().dates)
+        assertEquals(end..end, expected.current!!.rules.single().dates)
+        assertEquals(alternate, expected.current!!.rules.single().repeat)
+        assertEquals(2, client.calendarSnapshot(dates).todos.size)
+        assertFailsWith<IllegalStateException> {
+            client.synchronize(workspaceId, SyncTransport { request ->
+                val result = transport.exchange(request)
+                if (request.operation?.sharedEditAt != null) error("Lost response")
+                result
+            })
+        }
+        val restored = LiteTodoListCore(MemoryStateStore(Json.decodeFromString<ClientState>(Json.encodeToString(state.read()))), clock)
+        restored.synchronize(workspaceId, transport)
+        val other = LiteTodoListCore(clock = clock)
+        other.synchronize(workspaceId, transport)
+        assertEquals(expected, other.todoTemplateHistories.single().item)
+        assertEquals(expected, restored.todoTemplateHistories.single().item)
+        assertTrue(restored.conflicts.isEmpty())
+        assertEquals(TodoStatus.COMPLETED, other.publishedTodoOccurrences(dates).single().todo.status)
+        assertEquals(client.calendarSnapshot(dates).todos, server.calendarSnapshot("user", dates).todos)
+    }
+
+    @Test
+    fun templateEditedAfterSharedChangeUsesConfirmedPrefixAndStopsFollowingAfterDetach() {
+        var instant = Instant.parse("2026-12-14T07:00:00Z")
+        val client = LiteTodoListCore(clock = object : Clock { override fun now() = instant })
+        val range = client.saveSharedTime(SharedDateRange("Term", dates))
+        val rule = TodoPublicationRule(FieldValue.Reference(range), FieldValue.Literal(Recurrence.Daily), setOf(LocalTime(8, 0)))
+        val template = TodoTemplate("Read", "", listOf(rule), "UTC", DeadlineRule.Elapsed(1.hours))
+        val id = client.saveTodoTemplate(template)
+        client.synchronize(workspaceId, transport)
+        instant += 1.hours
+        client.saveSharedTime(SharedDateRange("Term", day..day), range)
+        client.saveTodoTemplate(template.copy(title = "Edited"), id)
+        val expected = client.todoTemplateHistories.single().item
+        client.synchronize(workspaceId, transport)
+        assertTrue(client.conflicts.isEmpty())
+        assertEquals(expected, client.todoTemplateHistories.single().item)
+        assertEquals(3, expected.revisions.size)
+        val copy = TodoPublicationRule(day..day, Recurrence.Daily, rule.times)
+        client.saveTodoTemplate(template.copy(rules = listOf(copy)), id)
+        client.synchronize(workspaceId, transport)
+        client.saveSharedTime(SharedDateRange("Term", dates), range)
+        client.synchronize(workspaceId, transport)
+        assertEquals(4, client.todoTemplateHistories.single().item.revisions.size)
+        assertEquals(copy, client.todoTemplates.single().item.rules.single())
+        assertFailsWith<IllegalArgumentException> {
+            client.saveTodoTemplate(template.copy(rules = listOf(rule.copy(recurrence = FieldValue.Reference(range)))))
+        }
+    }
+
+    @Test
     fun offlineLibrarySurvivesRestartAndDrivesBothCalendars() {
         val local = MemoryStateStore(ClientState())
         val core = LiteTodoListCore(local)
@@ -33,7 +133,7 @@ class SharedTimeSyncTest {
             RecurrenceCondition.Exclude(DateSelector.DaysOfMonth(setOf(15))),
         ))))
         val repeat = core.saveSharedTime(SharedRecurrence("Alternate", pattern))
-        val rule = EventRule(FieldValue.Reference(range), EventDaySchedule.TimeSlots(listOf(
+        val rule = EventRule.Recurring(FieldValue.Reference(range), EventDaySchedule.TimeSlots(listOf(
             FieldValue.Reference(slot), FieldValue.Literal(DayTimeSlot(LocalTime(8, 0), 1.hours)),
             FieldValue.Reference(slot),
         )), FieldValue.Reference(repeat))
@@ -63,12 +163,57 @@ class SharedTimeSyncTest {
     }
 
     @Test
+    fun mixedRulesSurviveRetryRestartAndTypeConflict() {
+        val a = LiteTodoListCore()
+        val b = LiteTodoListCore()
+        val time = DayTimeSlot(LocalTime(8, 0), 1.hours)
+        val slot = a.saveSharedTime(SharedTimeSlot("Morning", time))
+        val once = EventRule.Once(day, EventDaySchedule.TimeSlots(listOf(FieldValue.Reference(slot))))
+        val recurring = EventRule.Recurring(end..end, EventDaySchedule.AllDay, Recurrence.Daily)
+        val mixed = Event("Class", "", listOf(once, recurring), "UTC")
+        val id = a.saveEvent(mixed)
+        assertTrue(mixed.references(slot))
+        assertEquals(1, mixed.occurrences(dates).size)
+        assertEquals(1, mixed.occurrences(dates, EventResolver(mapOf(slot to SharedDateRange("Wrong", dates)))).size)
+        assertFailsWith<IllegalStateException> {
+            a.synchronize(workspaceId, SyncTransport { request ->
+                transport.exchange(request)
+                error("Lost reply")
+            })
+        }
+        a.synchronize(workspaceId, transport)
+        b.synchronize(workspaceId, transport)
+        assertEquals(mixed, b.eventList.single().item)
+        assertEquals(listOf(EventRule.Once(day, EventDaySchedule.TimeSlots(listOf(time))), recurring),
+            EventResolver(b.sharedTimes).resolve(mixed).rules.map { it.literal() })
+        b.saveSharedTime(SharedTimeSlot("Morning", time.copy(start = LocalTime(10, 0))), slot)
+        b.synchronize(workspaceId, transport)
+        a.synchronize(workspaceId, transport)
+        val file = java.nio.file.Files.createTempFile("mixed-rules", ".json")
+        try {
+            val storage = AtomicFileStateStorage(file)
+            storage.update { Json.encodeToString(store.read()) }
+            val restarted = SyncServer(JsonStateStore(AtomicFileStateStorage(file), ServerState.serializer(), ServerState()))
+            assertEquals(a.calendarSnapshot(dates).events, restarted.calendarSnapshot("user", dates).events)
+        } finally {
+            java.nio.file.Files.deleteIfExists(file)
+        }
+        val changed = mixed.copy(rules = listOf(recurring))
+        a.saveEvent(changed, id)
+        b.saveEvent(mixed.copy(title = "Offline"), id)
+        a.synchronize(workspaceId, transport)
+        b.synchronize(workspaceId, transport)
+        b.resolveConflict(b.conflicts.single(), ConflictResolution.ACCEPT_REMOTE)
+        assertEquals(changed, b.eventList.single().item)
+    }
+
+    @Test
     fun missingOrWrongSlotSkipsOnlyTheAffectedRule() {
         val id = Uuid.random()
         val schedule = EventDaySchedule.TimeSlots(listOf(FieldValue.Reference(id),
             FieldValue.Literal(DayTimeSlot(LocalTime(9, 0), 1.hours))))
-        val event = Event("Mixed", "", listOf(EventRule(dates, schedule, Recurrence.Daily),
-            EventRule(day..day, EventDaySchedule.AllDay, Recurrence.Daily)), "UTC")
+        val event = Event("Mixed", "", listOf(EventRule.Recurring(dates, schedule, Recurrence.Daily),
+            EventRule.Once(day, EventDaySchedule.AllDay)), "UTC")
         assertEquals(1, event.occurrences(dates).size)
         assertEquals(1, event.occurrences(dates, EventResolver(mapOf(id to SharedDateRange("Wrong", dates)))).size)
         val resolver = EventResolver(mapOf(id to SharedTimeSlot("New", DayTimeSlot(LocalTime(10, 0), 1.hours))))

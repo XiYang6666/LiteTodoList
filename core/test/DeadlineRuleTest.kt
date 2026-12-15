@@ -1,5 +1,6 @@
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import top.xiyang6666.lite_todo_list.core.model.FieldValue
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
@@ -114,7 +115,7 @@ class DeadlineRuleTest {
         val client = LiteTodoListCore(clock = object : Clock { override fun now() = now })
         val lastDate = LocalDate(2026, 12, 8)
         val range = publishDate..lastDate
-        val original = TodoTemplate("Report", "", listOf(publication.copy(dateRange = range)), shanghai.id,
+        val original = TodoTemplate("Report", "", listOf(publication.copy(dateRange = FieldValue.Literal(range))), shanghai.id,
             DeadlineRule.Elapsed(8.hours))
         val id = client.saveTodoTemplate(original)
         now = Instant.parse("2026-12-07T10:00:00Z")
@@ -131,8 +132,8 @@ class DeadlineRuleTest {
     fun previewsTheNextDistinctAttemptsInOrderIncludingInvalidDeadlines() {
         val nearby = publishDate..LocalDate(2026, 12, 8)
         val later = LocalDate(2027, 12, 7)
-        val rule = publication.copy(dateRange = nearby, times = linkedSetOf(LocalTime(18, 0), LocalTime(9, 0)))
-        val distant = publication.copy(dateRange = later..later)
+        val rule = publication.copy(dateRange = FieldValue.Literal(nearby), times = linkedSetOf(LocalTime(18, 0), LocalTime(9, 0)))
+        val distant = publication.copy(dateRange = FieldValue.Literal(later..later))
         val template = TodoTemplate("Report", "", listOf(distant, rule, rule), "UTC",
             DeadlineRule.WeekdayInWeek(0, DayOfWeek.MONDAY, LocalTime(20, 0)))
         val previews = template.upcomingDeadlines(Instant.parse("2026-12-07T09:00:00Z"), limit = 3)

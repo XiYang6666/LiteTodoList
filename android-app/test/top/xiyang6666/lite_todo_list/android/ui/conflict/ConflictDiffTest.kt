@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.android.ui.conflict
 
+import kotlinx.datetime.LocalDate
 import top.xiyang6666.lite_todo_list.core.model.*
 import top.xiyang6666.lite_todo_list.core.sync.*
 import kotlin.test.*
@@ -7,6 +8,15 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 class ConflictDiffTest {
+    @Test
+    fun ruleTypeChangeKeepsTheSameField() {
+        val day = LocalDate(2026, 12, 13)
+        fun event(rule: EventRule) = RecordValue.Event(Event("A", "", listOf(rule)))
+        val recurring = EventRule.Recurring(day..day, EventDaySchedule.AllDay, Recurrence.Daily)
+        val changes = differences(event(EventRule.Once(day)), event(recurring)).filter { it.changed }
+        assertEquals("事件规则 1", changes.single().label)
+    }
+
     @Test
     fun sameTitleDoesNotHideChangesAndDeletionIsExplicit() {
         val todo = Todo("报告", "", Instant.parse("2026-12-13T05:00:00Z"), TodoStatus.INCOMPLETE)
@@ -21,7 +31,7 @@ class ConflictDiffTest {
     fun referenceIdentityAndOrderingAreComparedBeforeFormatting() {
         val a = Uuid.random()
         val b = Uuid.random()
-        fun event(id: Uuid) = RecordValue.Event(Event("A", "", listOf(EventRule(FieldValue.Reference(id),
+        fun event(id: Uuid) = RecordValue.Event(Event("A", "", listOf(EventRule.Recurring(FieldValue.Reference(id),
             EventDaySchedule.AllDay, FieldValue.Literal(Recurrence.Daily)))))
         assertEquals("事件规则 1", differences(event(a), event(b)).single { it.changed }.label)
         assertTrue(differences(RecordValue.CategoryOrder(listOf(a, b)), RecordValue.CategoryOrder(listOf(b, a))).any { it.changed })

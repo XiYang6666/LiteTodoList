@@ -98,9 +98,7 @@ class LiteTodoListCore(
                 save(id, RecordValue.Todo(edit.todo.copy(status = status)))
             }
             is RecordEdit.Schedule -> {
-                val resolver = EventResolver(items(this).mapNotNull { item ->
-                    (item.item as? SharedTime)?.let { item.meta.id to it }
-                }.toMap())
+                val resolver = EventResolver(sharedTimes())
                 require(edit.event.rules.all { resolver.resolve(it) != null }) { "共享时间已失效，请重新选择" }
                 save(id, RecordValue.Event(edit.event))
             }
@@ -166,9 +164,11 @@ class LiteTodoListCore(
         }
 
     val sharedTimes: Map<Uuid, SharedTime>
-        get() = items().mapNotNull { entry ->
-            (entry.item as? SharedTime)?.let { entry.meta.id to it }
-        }.toMap()
+        get() = store.read().sharedTimes()
+
+    private fun ClientState.sharedTimes() = items(this).mapNotNull { entry ->
+        (entry.item as? SharedTime)?.let { entry.meta.id to it }
+    }.toMap()
 
     fun linkedEvents(id: Uuid) = eventList.filter { it.item.references(id) }
 
@@ -312,7 +312,9 @@ class LiteTodoListCore(
         return id
     }
 
-    private fun ClientState.reviseTemplate(id: Uuid, template: TodoTemplate): ClientState {
+    private fun ClientState.reviseTemplate(id: Uuid, input: TodoTemplate): ClientState {
+        val resolver = SharedTimeResolver(sharedTimes())
+        val template = requireNotNull(resolver.snapshot(input)) { "共享时间已失效，请重新选择" }
         val existing = value(id.toString()) as? RecordValue.TodoTemplateHistory
         val now = clock.now()
         val history = existing?.history?.revise(template, now) ?: TodoTemplateHistory(
@@ -445,7 +447,9 @@ class LiteTodoListCore(
             val local = migrated.value(key)
             val remote = migrated.records[key]?.value
             val value = if (local is RecordValue.TodoTemplateHistory && remote is RecordValue.TodoTemplateHistory) {
-                RecordValue.TodoTemplateHistory(local.history.rebaseOnto(remote.history, clock.now()))
+                val now = clock.now()
+                val rebased = local.history.rebaseOnto(remote.history, now)
+                RecordValue.TodoTemplateHistory(SharedTimeResolver(cleared.sharedTimes()).refresh(rebased, now))
             } else local
             val resolved = if (key == id.toString() && id != SETTINGS_ID) cleared.stageRecord(id, value)
                 else cleared.enqueue(id, value)
@@ -461,7 +465,7 @@ class LiteTodoListCore(
             val record = state.records[key]
             val value = (if (edit == null) record?.value else edit.operation.value) ?: return@mapNotNull null
             val id = edit?.operation?.recordId ?: checkNotNull(record).id
-            Item(value, Metadata(id, record?.version, edit?.updatedAt ?: checkNotNull(record).updatedAt))
+            Item(state.projectSharedEdits(value, edit), Metadata(id, record?.version, edit?.updatedAt ?: checkNotNull(record).updatedAt))
         }
     }
 
@@ -486,7 +490,22 @@ class LiteTodoListCore(
 
     private fun ClientState.value(key: String): RecordValue? {
         val edit = recordDrafts[key] ?: pending.lastOrNull { it.operation.key == key }
-        return if (edit == null) records[key]?.value else edit.operation.value
+        val raw = (if (edit == null) records[key]?.value else edit.operation.value) ?: return null
+        return projectSharedEdits(raw, edit)
+    }
+
+    // The server appends these same revisions atomically with the shared field. Until then,
+    // replay only changes after the latest local template edit (which already includes its predecessors).
+    private fun ClientState.projectSharedEdits(value: RecordValue, edit: PendingEdit?): RecordValue {
+        if (value !is RecordValue.TodoTemplateHistory || pending.isEmpty()) return value
+        val start = if (edit == null) 0 else pending.indexOf(edit).takeIf { it >= 0 }?.plus(1) ?: return value
+        var history = value.history
+        for (i in start until pending.size) {
+            val op = pending[i].operation
+            val at = op.sharedEditAt ?: continue
+            history = history.withSharedTime(op.recordId, op.value as SharedTime, at)
+        }
+        return RecordValue.TodoTemplateHistory(history)
     }
 
     private fun ClientState.save(id: Uuid, value: RecordValue): ClientState {
@@ -535,6 +554,27 @@ class LiteTodoListCore(
     private fun ClientState.stageRecord(id: Uuid, value: RecordValue?): ClientState {
         val state = migrateRecordDrafts()
         val key = id.toString()
+        if (value is SharedTime && value !is SharedTimeSlot) {
+            val now = clock.now()
+            val linked = items(state).any { entry ->
+                val history = (entry.item as? RecordValue.TodoTemplateHistory)?.history
+                history != null && history.withSharedTime(id, value, now) != history
+            }
+            if (linked) {
+                // Preserve ordering across offline edits, including a template created before this change.
+                val dependencies = state.recordDrafts.filterValues { draft ->
+                    when (val record = draft.operation.value) {
+                        is SharedDateRange, is SharedRecurrence -> true
+                        is RecordValue.TodoTemplateHistory -> record.history.revisions.any { it.template?.references(id) == true }
+                        else -> false
+                    }
+                }
+                val ordered = dependencies.values.map { it.copy(ordered = true) }
+                val operation = SyncOperation(Uuid.random(), id, state.records[key]?.version, value, now)
+                val edit = PendingEdit(operation, now, submitted = false, ordered = true)
+                return state.copy(pending = state.pending + ordered + edit, recordDrafts = state.recordDrafts - dependencies.keys)
+            }
+        }
         val previous = state.recordDrafts[key]
         if (previous != null && previous.operation.value == value) return state
         val operation = previous?.operation?.copy(value = value)
@@ -562,7 +602,7 @@ class LiteTodoListCore(
     }
 
     private val PendingEdit.isLegacyRecordDraft: Boolean
-        get() = !submitted && !conflicted && operation.recordId != SETTINGS_ID &&
+        get() = !ordered && !submitted && !conflicted && operation.recordId != SETTINGS_ID &&
             operation.key == operation.recordId.toString()
 
     private fun ClientState.removeConfirmedRecordDrafts(): ClientState {
@@ -624,6 +664,20 @@ class LiteTodoListCore(
             }
         }
         val remote = response.records.associateBy { it.key }
+        // A subsequent local edit may already include a revision produced by this shared write.
+        // Advance its base only for an exact server prefix, leaving divergent edits to conflict.
+        if (operation?.sharedEditAt != null && response.result is OperationResult.Applied) {
+            for ((key, record) in remote) {
+                val confirmed = (record.value as? RecordValue.TodoTemplateHistory)?.history?.revisions ?: continue
+                val index = edits.indexOfFirst { it.operation.key == key }
+                val edit = edits.getOrNull(index) ?: drafts[key] ?: continue
+                if (edit.submitted) continue
+                val local = (edit.operation.value as? RecordValue.TodoTemplateHistory)?.history ?: continue
+                if (local.revisions.take(confirmed.size) != confirmed) continue
+                val advanced = edit.copy(operation = edit.operation.copy(baseVersion = record.version))
+                if (index >= 0) edits[index] = advanced else drafts = drafts + (key to advanced)
+            }
+        }
         return copy(
             cursor = response.cursor, records = if (cursor == null) remote else records + remote,
             pending = edits, recordDrafts = drafts,

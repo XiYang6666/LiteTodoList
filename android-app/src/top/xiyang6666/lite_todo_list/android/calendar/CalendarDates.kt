@@ -53,10 +53,14 @@ internal fun weekStarts(year: Int, firstDay: DayOfWeek): List<LocalDate> {
 
 internal val LocalDate.weekYear: Int get() = plus(3, DateTimeUnit.DAY).year
 
+internal const val MONTH_PAGE_COUNT = 9999 * 12
+internal val LocalDate.monthPage: Int get() = (year - 1) * 12 + month.ordinal
+internal fun monthAtPage(page: Int) = LocalDate(page / 12 + 1, page % 12 + 1, 1)
+
 internal fun LocalDate.periodIndex(mode: CalendarMode, firstDay: DayOfWeek): Int = when (mode) {
     CalendarMode.WEEK -> ((weekWindow(this, firstDay).start.toEpochDays() -
         weekWindow(LocalDate(1, 1, 1), firstDay).start.toEpochDays()) / 7).toInt()
-    CalendarMode.MONTH -> (year - 1) * 12 + month.ordinal
+    CalendarMode.MONTH -> monthPage
     CalendarMode.YEAR -> year - 1
 }
 

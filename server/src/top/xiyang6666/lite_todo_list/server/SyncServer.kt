@@ -1,6 +1,8 @@
 package top.xiyang6666.lite_todo_list.server
 
 import top.xiyang6666.lite_todo_list.core.sync.SharedTime
+import top.xiyang6666.lite_todo_list.core.sync.withSharedTime
+import top.xiyang6666.lite_todo_list.core.sync.SharedTimeResolver
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
@@ -118,12 +120,26 @@ class SyncServer(
             require(template.history.revisions.size > previous.size &&
                 template.history.revisions.take(previous.size) == previous) { "Template history is append-only" }
         }
-        val record = VersionedRecord(
-            operation.recordId, (current?.version ?: 0) + 1, clock.now(), operation.value,
-        )
+        val now = clock.now()
+        val accepted = if (next is RecordValue.TodoTemplateHistory) {
+            val library = account.records.values.mapNotNull { entry ->
+                (entry.value as? SharedTime)?.let { entry.id to it }
+            }.toMap()
+            RecordValue.TodoTemplateHistory(SharedTimeResolver(library).refresh(next.history, now))
+        } else next
+        val record = VersionedRecord(operation.recordId, (current?.version ?: 0) + 1, now, accepted)
+        val changes = mutableListOf(record)
+        if (next is SharedTime) {
+            for (entry in account.records.values) {
+                val old = (entry.value as? RecordValue.TodoTemplateHistory)?.history ?: continue
+                val updated = old.withSharedTime(record.id, next, operation.sharedEditAt ?: now)
+                if (updated != old) changes += VersionedRecord(entry.id, entry.version + 1, now,
+                    RecordValue.TodoTemplateHistory(updated))
+            }
+        }
         return account.copy(
-            records = account.records + (record.key to record),
-            changes = account.changes + record,
+            records = account.records + changes.associateBy { it.key },
+            changes = account.changes + changes,
         ).withReceipt(operation, OperationResult.Applied(record.version))
     }
 

@@ -65,7 +65,7 @@ class AgendaTest {
         core.saveTodo(todo)
         core.saveTodo(todo.copy(title = "未分类", categoryId = null))
         core.saveTodo(todo.copy(title = "完成", categoryId = b, status = TodoStatus.COMPLETED))
-        core.saveEvent(Event("事件", "", listOf(EventRule(day..day, EventDaySchedule.AllDay, Recurrence.Daily)), categoryId = a))
+        core.saveEvent(Event("事件", "", listOf(EventRule.Once(day, EventDaySchedule.AllDay)), categoryId = a))
         val publication = TodoPublicationRule(day..day, Recurrence.Daily, setOf(LocalTime(9, 0)))
         core.saveTodoTemplate(top.xiyang6666.lite_todo_list.core.model.TodoTemplate(
             "模板", "", listOf(publication), "UTC", DeadlineRule.Elapsed(1.hours), b))
@@ -95,7 +95,7 @@ class AgendaTest {
         val core = LiteTodoListCore()
         val now = Instant.parse("2026-12-12T12:00:00Z")
         val day = LocalDate(2027, 1, 1)
-        val rule = EventRule(day..day, EventDaySchedule.AllDay, Recurrence.Daily)
+        val rule = EventRule.Once(day, EventDaySchedule.AllDay)
         val id = core.saveEvent(Event("元旦", "", listOf(rule)))
         fun snapshot() = core.agenda(HomeFilters(), CalendarSelection(mode = CalendarMode.MONTH), now, TimeZone.UTC)
         val december = snapshot()

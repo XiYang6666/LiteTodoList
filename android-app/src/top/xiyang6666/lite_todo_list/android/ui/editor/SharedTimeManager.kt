@@ -62,14 +62,14 @@ internal fun SharedTimeManager(agenda: Agenda, actions: AgendaViewModel, close: 
                 Text(if (query.isBlank() || count > 0) "暂无可用的${kind.label}" else "没有匹配的${kind.label}")
             }
             for ((id, time) in records.filter { it.value.archived == group }) {
-                val links = agenda.eventDefinitions.count { it.item.references(id) }
+                val links = agenda.linkCounts(id)
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(12.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(time.name, style = MaterialTheme.typography.titleMedium)
                             TimeSummary(time)
-                            TextButton({ viewing = id.toString() }, enabled = links > 0) {
-                                Text(if (links == 0) "未关联" else "已关联 $links 个事件")
+                            TextButton({ viewing = id.toString() }, enabled = links.any) {
+                                Text(links.label)
                             }
                         }
                         MoreMenu { hide ->
@@ -82,28 +82,51 @@ internal fun SharedTimeManager(agenda: Agenda, actions: AgendaViewModel, close: 
             }
         }
     }
-    viewing?.let { LinkedEvents(agenda, Uuid.parse(it)) { viewing = null } }
+    viewing?.let { LinkedRecords(agenda, Uuid.parse(it)) { viewing = null } }
 }
 
+internal data class LinkCounts(val events: Int, val templates: Int) {
+    val any get() = events + templates > 0
+    val label get() = if (!any) "未关联" else "已关联 " + listOfNotNull(
+        "$events 个事件".takeIf { events > 0 }, "$templates 个待办模板".takeIf { templates > 0 },
+    ).joinToString("、")
+}
+
+internal fun Agenda.linkCounts(id: Uuid) = LinkCounts(
+    eventDefinitions.count { it.item.references(id) }, templates.count { it.item.current?.references(id) == true },
+)
+
 @Composable
-private fun LinkedEvents(agenda: Agenda, id: Uuid, close: () -> Unit) {
+private fun LinkedRecords(agenda: Agenda, id: Uuid, close: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val events = agenda.eventDefinitions.filter { it.item.references(id) }
     val event = events.find { it.meta.id.toString() == selected }?.item
-    AlertDialog(onDismissRequest = close, title = { Text(event?.title ?: "关联事件") },
+    val templates = agenda.templates.filter { it.item.current?.references(id) == true }
+    val template = templates.find { it.meta.id.toString() == selected }?.item?.current
+    val listing = event == null && template == null
+    AlertDialog(onDismissRequest = close, title = { Text(event?.title ?: template?.title ?: "关联记录") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (event == null) events.forEach { entry ->
-                    TextButton({ selected = entry.meta.id.toString() }) { Text(entry.item.title) }
-                } else {
+                if (listing) {
+                    events.forEach { entry ->
+                        TextButton({ selected = entry.meta.id.toString() }) { Text("事件 · ${entry.item.title}") }
+                    }
+                    templates.forEach { entry ->
+                        TextButton({ selected = entry.meta.id.toString() }) { Text("待办模板 · ${entry.item.current?.title}") }
+                    }
+                } else if (template != null) {
+                    if (template.description.isNotBlank()) Text(template.description)
+                    Text("时区 ${template.zoneId}")
+                    template.rules.forEach { PublicationRuleSummary(it, true, agenda.resolver) }
+                } else if (event != null) {
                     if (event.description.isNotBlank()) Text(event.description)
                     event.zoneId?.let { Text("时区 $it") }
                     event.rules.forEach { EventRuleSummary(it, agenda.resolver, true) }
                 }
             }
         }, confirmButton = {
-            TextButton({ if (event == null) close() else selected = null }) {
-                Text(stringResource(if (event == null) R.string.action_close else R.string.action_back))
+            TextButton({ if (listing) close() else selected = null }) {
+                Text(stringResource(if (listing) R.string.action_close else R.string.action_back))
             }
         })
 }
@@ -136,7 +159,7 @@ private fun SharedTimeForm(
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var confirming by rememberSaveable { mutableStateOf(false) }
     var viewing by rememberSaveable { mutableStateOf(false) }
-    val links = if (id == null) 0 else agenda.eventDefinitions.count { it.item.references(id) }
+    val links = id?.let { agenda.linkCounts(it) } ?: LinkCounts(0, 0)
     fun value(title: String): SharedTime {
         val archived = id != null && initial?.archived == true
         return when (kind) {
@@ -149,7 +172,7 @@ private fun SharedTimeForm(
         if (saving) return
         val time = try {
             require(name.isNotBlank()) { "请输入名称" }
-            if (!confirmed && links > 0 && initial != null && value(initial.name) != initial) {
+            if (!confirmed && links.any && initial != null && value(initial.name) != initial) {
                 confirming = true
                 return
             }
@@ -170,7 +193,7 @@ private fun SharedTimeForm(
         if (creatingLink) {
             TimeSummary(checkNotNull(initial))
             CheckRow("保存后关联当前${kind.label}", link) { setLink(it) }
-            Text("共享时间将独立保存，取消事件编辑也会保留。")
+            Text("共享时间将独立保存，取消本次规则编辑也会保留。")
         } else when (kind) {
             TimeKind.DATES -> DateRangeFields(from, { from = it }, through, { through = it })
             TimeKind.REPEAT -> RecurrenceEditor(repeat)
@@ -196,12 +219,13 @@ private fun SharedTimeForm(
                     TimeSummary(initial)
                     Text("修改后")
                     TimeSummary(value(name.trim()))
-                    Text("将影响 $links 个事件，包括过去和未来的日历记录。")
-                    TextButton({ viewing = true }) { Text("查看关联事件") }
+                    if (links.events > 0) Text("将影响 ${links.events} 个事件，包括过去和未来的日历记录。")
+                    if (links.templates > 0) Text("将影响 ${links.templates} 个待办模板的后续发布，已发布的待办保持不变。")
+                    TextButton({ viewing = true }) { Text("查看关联记录") }
                 }
             },
             confirmButton = { TextButton({ confirming = false; save(true) }) { Text("确认修改") } },
             dismissButton = { TextButton({ confirming = false }) { Text(stringResource(R.string.action_cancel)) } })
-        if (viewing) LinkedEvents(agenda, id) { viewing = false }
+        if (viewing) LinkedRecords(agenda, id) { viewing = false }
     }
 }
