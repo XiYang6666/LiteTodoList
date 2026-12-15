@@ -1,6 +1,7 @@
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
+import top.xiyang6666.lite_todo_list.core.record.*
 import top.xiyang6666.lite_todo_list.core.sync.*
 import kotlin.test.*
 import kotlin.time.Clock
@@ -74,5 +75,36 @@ class SyncStateTest {
             SyncResponse(workspace, 3, listOf(other))
         }
         assertEquals(mapOf(remote.key to remote, other.key to other), store.read().records)
+    }
+
+    @Test
+    fun responseAdvancesOnlyTheFirstUnsubmittedSuccessor() {
+        val original = SyncOperation(Uuid.random(), id, 1, remote.value)
+        val successor = original.copy(operationId = Uuid.random(), value = RecordValue.Todo(todo))
+        val deletion = successor.copy(operationId = Uuid.random(), value = null)
+        val state = ClientState(
+            workspaceId = workspace,
+            cursor = 1,
+            pending = listOf(PendingEdit(original, now, submitted = true), PendingEdit(successor, now, submitted = false)),
+            recordDrafts = mapOf(remote.key to PendingEdit(deletion, now, submitted = false)),
+        )
+        val result = state.applyResponse(original, SyncResponse(workspace, 2, listOf(remote), OperationResult.Applied(2)))
+        assertEquals(successor.copy(baseVersion = 2), result.pending.single().operation)
+        assertEquals(deletion, result.recordDrafts.getValue(remote.key).operation)
+        assertNull(result.visibleValue(remote.key))
+        assertTrue(result.visibleItems().isEmpty())
+    }
+
+    @Test
+    fun uploadPreparationPersistsPayloadAndRejectsRegressingCursor() {
+        core.saveTodo(todo, id)
+        val state = store.read().copy(workspaceId = workspace, cursor = 5)
+        val prepared = state.prepareUpload()
+        assertTrue(prepared.pending.single().submitted)
+        assertEquals(state.recordDrafts.getValue(remote.key).operation, prepared.pending.single().operation)
+        assertEquals(prepared, prepared.prepareUpload())
+        assertFailsWith<IllegalArgumentException> {
+            prepared.applyResponse(prepared.pending.single().operation, SyncResponse(workspace, 4, emptyList()))
+        }
     }
 }

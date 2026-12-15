@@ -29,6 +29,8 @@ class LiteTodoListCore(
     private val store: StateStore<ClientState> = MemoryStateStore(ClientState()),
     private val clock: Clock = Clock.System,
 ) {
+    private val syncEngine = SyncEngine(store)
+
     data class Item<T>(
         val item: T,
         val meta: Metadata,
@@ -335,48 +337,15 @@ class LiteTodoListCore(
     }
 
     /** Uploads pending edits and pulls changes. A failed exchange leaves the operation available for retry. */
-    fun synchronize(workspaceId: Uuid, transport: SyncTransport) {
-        @Suppress("DestructuringDeclaration")
-        val initial = store.read()
-        repeat((initial.pending.size + initial.recordDrafts.size).coerceAtLeast(1)) {
-            val prepared = store.update {
-                if (it.workspaceId != null && it.workspaceId != workspaceId) throw WorkspaceMismatch()
-                it.copy(workspaceId = workspaceId).prepareUpload()
-            }
-            val operation = prepared.pending.getOrNull(prepared.nextUploadIndex())?.operation
-            val response = transport.exchange(SyncRequest(workspaceId, prepared.cursor, operation))
-            val state = store.update { it.applyResponse(operation, response) }
-            if (operation == null || (state.nextUploadIndex() < 0 && state.nextRecordDraft() == null)) return
-        }
-    }
+    fun synchronize(workspaceId: Uuid, transport: SyncTransport) =
+        syncEngine.synchronize(workspaceId, transport)
 
     fun resolveConflict(expected: SyncConflict, resolution: ConflictResolution): ConflictResolutionResult {
-        val key = expected.key
         var result = ConflictResolutionResult.AlreadyResolved
         store.update { state ->
-            val migrated = state.migrateRecordDrafts()
-            val conflict = migrated.conflict(key) ?: return@update state
-            if (conflict != expected || conflict.queue.any { it.submitted && !it.conflicted }) {
-                result = ConflictResolutionResult.Changed
-                return@update state
-            }
-            result = ConflictResolutionResult.Resolved
-            val cleared = migrated.copy(
-                pending = migrated.pending.filterNot { it.operation.key == key },
-                recordDrafts = migrated.recordDrafts - key,
-            )
-            if (resolution == ConflictResolution.ACCEPT_REMOTE) return@update cleared.removeRestoredTodos()
-            val id = conflict.recordId
-            val local = migrated.visibleValue(key)
-            val remote = migrated.records[key]?.value
-            val value = if (local is RecordValue.TodoTemplateHistory && remote is RecordValue.TodoTemplateHistory) {
-                val now = clock.now()
-                val rebased = local.history.rebaseOnto(remote.history, now)
-                RecordValue.TodoTemplateHistory(SharedTimeResolver(cleared.sharedTimes()).refresh(rebased, now))
-            } else local
-            val resolved = if (key == id.toString() && id != SETTINGS_ID) cleared.stageRecord(id, value, clock)
-                else cleared.enqueue(id, value, clock)
-            resolved.removeRestoredTodos()
+            val change = state.resolveConflict(expected, resolution, clock)
+            result = change.result
+            change.state
         }
         return result
     }
@@ -389,75 +358,5 @@ class LiteTodoListCore(
         val current = visibleValue(id.toString())
         require(current == null || current::class == value::class) { "A record cannot change its type" }
         return stageRecord(id, value, clock)
-    }
-
-    private fun ClientState.removeRestoredTodos(): ClientState {
-        if (deletedTodos.isEmpty()) return this
-        val pendingKeys = pending.mapTo(mutableSetOf()) { it.operation.key }
-        // Preserve the snapshot until a live record is confirmed, so a rejected restore remains recoverable.
-        val remaining = deletedTodos.filterKeys { id ->
-            val key = id.toString()
-            key in pendingKeys || key in recordDrafts || records[key]?.value !is RecordValue.Todo
-        }
-        return if (remaining.size == deletedTodos.size) this else copy(deletedTodos = remaining)
-    }
-
-    private fun ClientState.clearConvergedConflicts(): ClientState {
-        val keys = pending.asSequence().filter { it.conflicted }.map { it.operation.key }.filter { key ->
-            records.containsKey(key) && records[key]?.value == visibleValue(key) &&
-                pending.none { it.operation.key == key && it.submitted && !it.conflicted }
-        }.toSet()
-        if (keys.isEmpty()) return this
-        return copy(pending = pending.filterNot { it.operation.key in keys }, recordDrafts = recordDrafts - keys)
-    }
-
-    private fun ClientState.applyResponse(operation: SyncOperation?, response: SyncResponse): ClientState {
-        if (response.workspaceId != workspaceId) throw WorkspaceMismatch()
-        require(response.cursor >= (cursor ?: 0))
-        val edits = pending.toMutableList()
-        var drafts = recordDrafts
-        if (operation != null) {
-            val index = edits.indexOfFirst { it.operation == operation }
-            check(index >= 0) { "The in-flight operation is missing" }
-            when (val result = checkNotNull(response.result)) {
-                OperationResult.Conflict -> edits[index] = edits[index].copy(conflicted = true)
-                is OperationResult.Applied -> {
-                    edits.removeAt(index)
-                    val nextIndex = edits.indexOfFirst { it.operation.key == operation.key }
-                    if (nextIndex >= 0) {
-                        val next = edits[nextIndex]
-                        if (!next.submitted) {
-                            edits[nextIndex] = next.copy(operation = next.operation.copy(baseVersion = result.version))
-                        }
-                    } else {
-                        val draft = drafts[operation.key]
-                        if (draft != null) {
-                            drafts = drafts + (operation.key to draft.copy(
-                                operation = draft.operation.copy(baseVersion = result.version),
-                            ))
-                        }
-                    }
-                }
-            }
-        }
-        val remote = response.records.associateBy { it.key }
-        // A subsequent local edit may already include a revision produced by this shared write.
-        // Advance its base only for an exact server prefix, leaving divergent edits to conflict.
-        if (operation?.sharedEditAt != null && response.result is OperationResult.Applied) {
-            for ((key, record) in remote) {
-                val confirmed = (record.value as? RecordValue.TodoTemplateHistory)?.history?.revisions ?: continue
-                val index = edits.indexOfFirst { it.operation.key == key }
-                val edit = edits.getOrNull(index) ?: drafts[key] ?: continue
-                if (edit.submitted) continue
-                val local = (edit.operation.value as? RecordValue.TodoTemplateHistory)?.history ?: continue
-                if (local.revisions.take(confirmed.size) != confirmed) continue
-                val advanced = edit.copy(operation = edit.operation.copy(baseVersion = record.version))
-                if (index >= 0) edits[index] = advanced else drafts = drafts + (key to advanced)
-            }
-        }
-        return copy(
-            cursor = response.cursor, records = if (cursor == null) remote else records + remote,
-            pending = edits, recordDrafts = drafts,
-        ).clearConvergedConflicts().removeConfirmedRecordDrafts().removeRestoredTodos()
     }
 }

@@ -32,8 +32,6 @@ private fun ClientState.markNextSubmitted(): ClientState {
     return copy(pending = edits)
 }
 
-
-
 internal fun ClientState.enqueue(
     id: Uuid,
     value: RecordValue?,
