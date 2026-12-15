@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlin.time.Clock
 import kotlinx.datetime.toLocalDateTime
 import top.xiyang6666.lite_todo_list.android.R
 import top.xiyang6666.lite_todo_list.android.agenda.*
@@ -448,6 +450,16 @@ private fun AgendaList(
     showOverdue: () -> Unit,
     categoryFilter: CategoryFilter? = null,
 ) {
+    var eventFilter by rememberSaveable { mutableStateOf(EventFilter.OPEN) }
+    if (destination == Page.EVENTS) {
+        val boundary = agenda.scheduledEvents.asSequence().mapNotNull { it.timing.nextChange }.minOrNull()
+        LaunchedEffect(boundary) {
+            if (boundary != null) {
+                delay((boundary - Clock.System.now()).inWholeMilliseconds + 1)
+                actions.refresh()
+            }
+        }
+    }
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp,
@@ -474,6 +486,13 @@ private fun AgendaList(
                     }
                 }
             }
+            if (destination == Page.EVENTS) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (option in EventFilter.entries) {
+                        FilterChip(eventFilter == option, { eventFilter = option }, label = { Text(option.label) })
+                    }
+                }
+            }
             CategoryBar(actions, categoryFilter.ids, false, categoryFilter.toggle)
             Spacer(Modifier.height(8.dp))
         }
@@ -485,7 +504,7 @@ private fun AgendaList(
                 Page.HOME -> homePage(agenda, filters, actions::setTodoStatus, open, showOverdue)
                 Page.TODOS -> todosPage(filtered, todoFilter, actions, open)
                 Page.TEMPLATES -> templatesPage(filtered, actions, open)
-                Page.EVENTS -> eventsPage(filtered, open)
+                Page.EVENTS -> eventsPage(filtered, eventFilter, open)
                 Page.CALENDAR -> Unit
             }
         }

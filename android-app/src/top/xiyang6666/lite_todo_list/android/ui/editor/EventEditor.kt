@@ -25,9 +25,13 @@ import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.android.R
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
+import top.xiyang6666.lite_todo_list.android.agenda.EventFilter
+import top.xiyang6666.lite_todo_list.android.agenda.EventStatus
+import top.xiyang6666.lite_todo_list.android.agenda.EventTiming
 import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
 import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaListBlock
 import top.xiyang6666.lite_todo_list.android.ui.agenda.AgendaViewModel
@@ -56,14 +60,41 @@ import top.xiyang6666.lite_todo_list.core.sync.EventResolver
 import top.xiyang6666.lite_todo_list.core.sync.ResolvedEventRule
 import top.xiyang6666.lite_todo_list.core.sync.SharedTimeSlot
 
-internal fun LazyListScope.eventsPage(agenda: Agenda, open: (String, String?) -> Unit) {
-    val entries = agenda.eventDefinitions.sortedBy { it.item.title }
-    if (entries.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine(stringResource(R.string.empty_events)) } }
-    groupedAgendaRows(entries, key = { it.meta.id.toString() }) { (event, meta) ->
-        val id = meta.id.toString()
+private fun EventTiming.summary(agenda: Agenda): String {
+    val local = time?.toLocalDateTime(agenda.zone) ?: return "请检查共享时间或重复条件"
+    val date = allDay ?: local.date
+    val day = if (date == agenda.today) "今天" else date.shortLabel()
+    val whenText = if (allDay != null) "$day 全天" else "$day ${local.time.shortLabel()}"
+    return when (status) {
+        EventStatus.UPCOMING -> "下次 $whenText"
+        EventStatus.ACTIVE -> if (allDay != null) "今天全天" else "$whenText 结束"
+        EventStatus.ENDED -> if (allDay != null) "最后一次 $whenText" else "最后一次于 $whenText 结束"
+        EventStatus.INVALID -> error("Invalid events have no time")
+    }
+}
+
+internal fun LazyListScope.eventsPage(agenda: Agenda, filter: EventFilter, open: (String, String?) -> Unit) {
+    val entries = agenda.scheduledEvents.filter { filter.matches(it.timing.status) }
+    if (entries.isEmpty()) item(key = "empty") {
+        AgendaListBlock(agendaItemMotion()) {
+            EmptyLine(if (agenda.eventDefinitions.isEmpty()) stringResource(R.string.empty_events) else "没有符合当前筛选条件的事件")
+        }
+    }
+    groupedAgendaRows(entries, key = { it.entry.meta.id.toString() }) { row ->
+        val event = row.entry.item
+        val id = row.entry.meta.id.toString()
+        val status = row.timing.status
+        val colors = MaterialTheme.colorScheme
+        val accent = when (status) {
+            EventStatus.ACTIVE -> colors.primary
+            EventStatus.INVALID -> colors.error
+            EventStatus.UPCOMING, EventStatus.ENDED -> colors.onSurfaceVariant
+        }
         ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent,
+                headlineColor = if (status == EventStatus.ENDED) colors.onSurfaceVariant else colors.onSurface),
             modifier = Modifier.clickable { open("eventDetail", id) },
+            overlineContent = { Text("${status.label} · ${row.timing.summary(agenda)}", color = accent) },
             supportingContent = {
                 val rule = event.rules.singleOrNull()
                 Text(when {

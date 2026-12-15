@@ -75,6 +75,7 @@ internal data class Agenda(
     val todayEvents: List<CalendarEvent>,
     val otherEvents: List<CalendarEvent>,
     val eventDefinitions: List<LiteTodoListCore.Item<Event>>,
+    val scheduledEvents: List<ScheduledEvent>,
     val todayTodos: List<CalendarTodo>,
     val upcomingTodos: List<CalendarTodo>,
     val todos: List<CalendarTodo>,
@@ -94,6 +95,7 @@ internal data class Agenda(
         return copy(
             todos = todos.filter { matches(it.categoryId) },
             eventDefinitions = eventDefinitions.filter { matches(it.item.categoryId) },
+            scheduledEvents = scheduledEvents.filter { matches(it.entry.item.categoryId) },
             templates = templates.filter { matches(it.item.lastTemplate.categoryId) },
         )
     }
@@ -132,6 +134,7 @@ internal fun LiteTodoListCore.agenda(
         todayEvents = todayEvents,
         otherEvents = filteredEvents.filterNot { it.occurrenceKey() in todayKeys },
         eventDefinitions = definitions,
+        scheduledEvents = definitions.schedule(resolver, now, zone),
         resolver = resolver,
         categoryEntries = categoryList.map { it.meta.id to it.item },
         todayTodos = remaining.filter { it.deadlineDate(zone) == today },
