@@ -2,33 +2,37 @@ package top.xiyang6666.lite_todo_list.android.ui.components
 
 import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -43,51 +47,91 @@ import top.xiyang6666.lite_todo_list.android.calendar.monthPage
 
 @Composable
 internal fun DateField(label: String, date: LocalDate, enabled: Boolean = true, onSelect: (LocalDate) -> Unit) {
-    val focus = LocalFocusManager.current
-    var picking by rememberSaveable { mutableStateOf(false) }
-    PickerButton(label, date.shortLabel(), enabled = enabled) {
-        focus.clearFocus()
-        picking = true
-    }
-    if (picking) DateSelectionForm(label, date, close = { picking = false }) {
-        onSelect(it)
-        picking = false
+    val picker = rememberPicker()
+    if (picker.sheet) {
+        PickerButton(label, date.shortLabel(), picker, enabled = enabled)
+        DatePickerPanel(picker, label, date, onSelect = onSelect)
+    } else {
+        Column(Modifier.fillMaxWidth()) {
+            DatePickerPanel(picker, label, date, fieldEnabled = enabled, onSelect = onSelect)
+        }
     }
 }
 
 @Composable
-internal fun DateSelectionForm(label: String, initial: LocalDate, close: () -> Unit, onSelect: (LocalDate) -> Unit) {
-    var selectedText by rememberSaveable { mutableStateOf(initial.toString()) }
-    val pager = rememberPagerState(initial.monthPage) { MONTH_PAGE_COUNT }
-    val scope = rememberCoroutineScope()
-    fun moveMonth(delta: Int) {
-        scope.launch { pager.animateScrollToPage((pager.targetPage + delta).coerceIn(0, pager.pageCount - 1)) }
-    }
-    var input by rememberSaveable { mutableStateOf(selectedText) }
+internal fun DatePickerPanel(
+    picker: PickerHandle,
+    label: String,
+    initial: LocalDate,
+    fieldEnabled: Boolean? = null,
+    onSelect: (LocalDate) -> Unit,
+) {
+    var selectedText by rememberSaveable(initial) { mutableStateOf(initial.toString()) }
+    var input by rememberSaveable(initial) { mutableStateOf(selectedText) }
     var keyboard by rememberSaveable { mutableStateOf(false) }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    var jump by rememberSaveable { mutableStateOf(false) }
     val selected = LocalDate.parse(selectedText)
-    val month = monthAtPage(pager.currentPage)
-    EditorForm(
-        title = "选择$label",
-        primaryLabel = stringResource(R.string.action_confirm),
-        scroll = rememberScrollState(),
-        close = close,
-        backLabel = stringResource(R.string.action_cancel),
-        contentPadding = 8.dp,
-        submit = {
-            val date = if (keyboard) parseDateInput(input) else selected
-            if (date == null) invalid = true else onSelect(date)
-        },
-    ) {
+    val pager = key(initial) { rememberPagerState(initial.monthPage) { MONTH_PAGE_COUNT } }
+    val currentDate by rememberUpdatedState(initial)
+    fun reset(typing: Boolean) {
+        selectedText = currentDate.toString()
+        input = selectedText
+        invalid = false
+        keyboard = typing
+        pager.requestScrollToPage(currentDate.monthPage)
+    }
+    fun open(typing: Boolean) {
+        reset(typing)
+        picker.toggle()
+    }
+    fun switchMode() {
+        if (!keyboard) keyboard = true
+        else {
+            val parsed = parseDateInput(input)
+            if (parsed == null) invalid = true else {
+                selectedText = parsed.toString()
+                pager.requestScrollToPage(parsed.monthPage)
+                keyboard = false
+            }
+        }
+    }
+    if (fieldEnabled != null) {
+        DateCapsule(label, if (picker.expanded) selected else initial, fieldEnabled,
+            expanded = picker.expanded, keyboard = keyboard && picker.expanded,
+            toggle = { if (picker.expanded) picker.close() else open(false) },
+            switchMode = { if (picker.expanded) switchMode() else open(true) })
+    }
+    PickerPanel(picker) {
+        var jump by rememberSaveable { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        val month = monthAtPage(pager.currentPage)
+        // Sheets and boundary chips open externally, without going through the capsule.
+        if (fieldEnabled == null) DisposableEffect(Unit) {
+            onDispose { reset(typing = false) }
+        }
+        fun moveMonth(delta: Int) {
+            scope.launch { pager.animateScrollToPage((pager.targetPage + delta).coerceIn(0, pager.pageCount - 1)) }
+        }
+        fun choose(date: LocalDate) {
+            if (!picker.expanded) return
+            picker.close()
+            onSelect(date)
+        }
+        fun submit() {
+            val parsed = parseDateInput(input)
+            if (parsed == null) invalid = true else choose(parsed)
+        }
+        SideEffect { picker.changed(input != initial.toString()) }
+        if (fieldEnabled == null) {
+            PickerHeader(label, selected.shortLabel(), keyboard, R.drawable.nav_calendar, "使用日历", picker,
+                toggle = ::switchMode)
+        }
         InputMode(keyboard) { typing ->
             if (typing) {
-                OutlinedTextField(input, { input = it; invalid = false }, Modifier.fillMaxWidth(),
-                    label = { Text("输入日期") }, placeholder = { Text("YYYY-MM-DD") }, singleLine = true, isError = invalid)
-                EditorError("请输入有效的日期，例如 2026-02-28".takeIf { invalid })
+                PickerInput(input, { input = it; invalid = false }, "输入日期", "YYYY-MM-DD",
+                    "请输入有效的日期，例如 2026-02-28".takeIf { invalid }, ::submit)
+                PickerActions(picker, submit = ::submit)
             } else {
-                Text(selected.shortLabel(), style = MaterialTheme.typography.titleLarge)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(enabled = pager.currentPage > 0, onClick = { moveMonth(-1) }) { Text("上月") }
                     TextButton(
@@ -96,12 +140,13 @@ internal fun DateSelectionForm(label: String, initial: LocalDate, close: () -> U
                     ) { Text("${month.year}年${month.month.ordinal + 1}月") }
                     TextButton(enabled = pager.currentPage < pager.pageCount - 1, onClick = { moveMonth(1) }) { Text("下月") }
                 }
+                val dayHeight = 48.dp
                 HorizontalPager(pager, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
-                    CalendarMonthGrid(monthAtPage(page)) { day, modifier ->
+                    CalendarMonthGrid(monthAtPage(page), pickerRowHeight = dayHeight) { day, modifier ->
                         val chosen = day == selected
                         Surface(
                             selected = chosen,
-                            onClick = { selectedText = day.toString() },
+                            onClick = { choose(day) },
                             modifier = modifier.semantics { contentDescription = day.shortLabel() },
                             shape = MaterialTheme.shapes.medium,
                             color = animateColorAsState(
@@ -109,7 +154,7 @@ internal fun DateSelectionForm(label: String, initial: LocalDate, close: () -> U
                                 animationSpec = tween(FADE_MS),
                             ).value,
                         ) {
-                            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxWidth().heightIn(min = dayHeight), contentAlignment = Alignment.Center) {
                                 Text(day.day.toString())
                             }
                         }
@@ -117,20 +162,10 @@ internal fun DateSelectionForm(label: String, initial: LocalDate, close: () -> U
                 }
             }
         }
-        TextButton(onClick = {
-            if (keyboard) {
-                parseDateInput(input)?.let {
-                    selectedText = it.toString()
-                    pager.requestScrollToPage(it.monthPage)
-                }
-            } else input = selectedText
-            invalid = false
-            keyboard = !keyboard
-        }) { Text(if (keyboard) "使用日历" else stringResource(R.string.use_keyboard)) }
-    }
-    if (jump) CalendarJumpForm(month, chooseMonth = true, close = { jump = false }) { year, monthNumber ->
-        pager.requestScrollToPage(LocalDate(year, monthNumber, 1).monthPage)
-        jump = false
+        if (jump) CalendarJumpForm(month, chooseMonth = true, close = { jump = false }) { year, monthNumber ->
+            pager.requestScrollToPage(LocalDate(year, monthNumber, 1).monthPage)
+            jump = false
+        }
     }
 }
 
@@ -141,116 +176,110 @@ internal fun parseDateInput(text: String): LocalDate? =
 internal fun TimeField(
     label: String,
     time: String,
-    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     allowEndOfDay: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
-    val focus = LocalFocusManager.current
-    var picking by rememberSaveable { mutableStateOf(false) }
-    PickerButton(label, time, modifier, enabled) {
-        focus.clearFocus()
-        picking = true
-    }
-    if (picking) TimeSelectionForm(label, time, allowEndOfDay, close = { picking = false }) {
-        onSelect(it)
-        picking = false
-    }
+    val picker = rememberPicker()
+    PickerButton(label, time, picker, enabled = enabled)
+    TimePickerPanel(picker, label, time, allowEndOfDay, onSelect = onSelect)
 }
 
 @Composable
-private fun PickerButton(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    click: () -> Unit,
-) {
-    OutlinedButton(onClick = click, modifier = modifier.fillMaxWidth(), enabled = enabled) {
-        Column(
-            Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            horizontalAlignment = Alignment.Start,
-        ) {
-            Text(label, style = MaterialTheme.typography.labelMedium)
-            Text(value, style = MaterialTheme.typography.bodyLarge)
-        }
-    }
-}
-
-@Composable
-internal fun TimeSelectionForm(
+internal fun TimePickerPanel(
+    picker: PickerHandle,
     label: String,
     initial: String,
     allowEndOfDay: Boolean = false,
-    close: () -> Unit,
+    adding: Boolean = false,
+    errorFor: (String) -> String? = { null },
     onSelect: (String) -> Unit,
 ) {
-    val initialTime = if (initial == END_OF_DAY_TIME) LocalTime(0, 0) else LocalTime.parse(initial)
-    val hours = rememberNumberWheelState(0..23, initialTime.hour, cyclic = true)
-    val minutes = rememberNumberWheelState(0..59, initialTime.minute, cyclic = true)
-    var endOfDay by rememberSaveable { mutableStateOf(initial == END_OF_DAY_TIME) }
-    var keyboard by rememberSaveable { mutableStateOf(false) }
-    var input by rememberSaveable { mutableStateOf(initialTime.toString()) }
-    var invalid by rememberSaveable { mutableStateOf(false) }
-    EditorForm(
-        title = "选择$label",
-        primaryLabel = stringResource(R.string.action_confirm),
-        scroll = rememberScrollState(),
-        close = close,
-        backLabel = stringResource(R.string.action_cancel),
-        enabled = endOfDay || keyboard || (!hours.moving && !minutes.moving),
-        submit = submit@{
-            val value = when {
-                endOfDay -> END_OF_DAY_TIME
-                !keyboard -> dialTime(parseClockInput(input) ?: initialTime, hours.value, minutes.value).toString()
-                else -> {
-                    val parsed = parseClockInput(input)
-                    if (parsed == null) {
-                        invalid = true
-                        return@submit
-                    }
-                    parsed.toString()
-                }
-            }
-            onSelect(value)
-        },
-    ) {
-        if (allowEndOfDay) FilterChip(
-            selected = endOfDay,
-            onClick = { endOfDay = !endOfDay },
-            label = { Text("当天结束（24:00）") },
-        )
-        FieldVisibility(!endOfDay) {
-            InputMode(keyboard, hours) { typing ->
-                if (typing) {
-                    OutlinedTextField(input, { input = it; invalid = false }, Modifier.fillMaxWidth(),
-                        label = { Text("输入时间") }, placeholder = { Text("HH:mm 或 HH:mm:ss") },
-                        singleLine = true, isError = invalid)
-                    EditorError("请输入有效的时间，例如 09:30".takeIf { invalid })
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NumberWheel("小时", hours, Modifier.weight(1f), label = ::clockDigits)
-                        NumberWheel("分钟", minutes, Modifier.weight(1f), label = ::clockDigits)
-                    }
-                }
-            }
-            TextButton(onClick = {
-                if (keyboard) {
-                    val parsed = parseClockInput(input)
-                    if (parsed != null) {
-                        hours.jumpTo(parsed.hour)
-                        minutes.jumpTo(parsed.minute)
-                    }
-                } else if (parseClockInput(input)?.let { it.hour == hours.value && it.minute == minutes.value } != true) {
-                    input = dialTime(initialTime, hours.value, minutes.value).toString()
-                }
-                invalid = false
-                keyboard = !keyboard
-            }) { Text(if (keyboard) stringResource(R.string.use_wheel) else stringResource(R.string.use_keyboard)) }
+    PickerPanel(picker) {
+        val initialTime = if (initial == END_OF_DAY_TIME) LocalTime(0, 0) else LocalTime.parse(initial)
+        val hours = rememberNumberWheelState(0..23, initialTime.hour, cyclic = true)
+        val minutes = rememberNumberWheelState(0..59, initialTime.minute, cyclic = true)
+        var endOfDay by rememberSaveable { mutableStateOf(initial == END_OF_DAY_TIME) }
+        var keyboard by rememberSaveable { mutableStateOf(false) }
+        var input by rememberSaveable { mutableStateOf(initialTime.toString()) }
+        val moving = !endOfDay && !keyboard && (hours.moving || minutes.moving)
+        val dial = dialTime(parseClockInput(input) ?: initialTime, hours.value, minutes.value).toString()
+        val value = when {
+            endOfDay -> END_OF_DAY_TIME
+            keyboard -> parseTimeInput(input, allowEndOfDay)
+            else -> dial
         }
+        val error = if (moving) null else value?.let(errorFor)
+        val ready = !moving && value != null && error == null
+        SideEffect {
+            if (adding) picker.changed(value != initial || moving)
+            else picker.liveEdit(ready && value == initial, invalid = value == null || error != null)
+        }
+        LaunchedEffect(value, ready, picker.expanded) {
+            if (picker.expanded && !adding && ready && value != initial) onSelect(value)
+        }
+        fun finish() {
+            if (!picker.expanded || !ready) return
+            if (adding || value != initial) onSelect(value)
+            picker.close()
+        }
+        fun switchMode() {
+            if (keyboard) {
+                if (value == null) return
+                endOfDay = value == END_OF_DAY_TIME
+                if (!endOfDay) {
+                    val parsed = LocalTime.parse(value)
+                    hours.jumpTo(parsed.hour)
+                    minutes.jumpTo(parsed.minute)
+                }
+            } else {
+                input = dial
+            }
+            keyboard = !keyboard
+        }
+        if (picker.sheet || adding) Text("$label  ${value ?: initial}", style = MaterialTheme.typography.titleMedium)
+        FieldVisibility(!endOfDay) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    InputMode(keyboard) { typing ->
+                        if (typing) {
+                            PickerInput(input, { input = it }, "输入时间", "HH:mm 或 HH:mm:ss",
+                                "请输入有效的时间，例如 09:30".takeIf { value == null }, ::finish)
+                        } else {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                NumberWheel("小时", hours, Modifier.weight(1f), label = ::clockDigits)
+                                NumberWheel("分钟", minutes, Modifier.weight(1f), label = ::clockDigits)
+                            }
+                        }
+                    }
+                }
+                IconButton(onClick = ::switchMode, enabled = !endOfDay && !moving && value != null) {
+                    Icon(painterResource(if (keyboard) R.drawable.ic_wheel else R.drawable.ic_keyboard),
+                        stringResource(if (keyboard) R.string.use_wheel else R.string.use_keyboard))
+                }
+            }
+        }
+        if (allowEndOfDay) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                FilterChip(
+                    selected = value == END_OF_DAY_TIME,
+                    enabled = !moving,
+                    onClick = {
+                        if (keyboard && input.trim() == END_OF_DAY_TIME) input = dial
+                        else endOfDay = !endOfDay
+                    },
+                    label = { Text("当天结束（24:00）") },
+                )
+            }
+        }
+        EditorError(error)
+        if (adding) TextButton(onClick = ::finish, enabled = ready) { Text("添加") }
     }
 }
+
+internal fun parseTimeInput(text: String, allowEndOfDay: Boolean): String? =
+    if (allowEndOfDay && text.trim() == END_OF_DAY_TIME) END_OF_DAY_TIME else parseClockInput(text)?.toString()
 
 private fun clockDigits(value: Int): String = value.toString().padStart(2, '0')
 

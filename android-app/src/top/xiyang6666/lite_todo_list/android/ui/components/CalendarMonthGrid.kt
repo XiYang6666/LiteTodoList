@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.DayOfWeek
@@ -20,17 +22,24 @@ import top.xiyang6666.lite_todo_list.android.calendar.monthWindow
 
 internal val LocalFirstDayOfWeek = compositionLocalOf { DayOfWeek.MONDAY }
 
-internal fun monthRows(month: LocalDate, firstDay: DayOfWeek): List<List<LocalDate?>> {
+internal fun monthRows(month: LocalDate, firstDay: DayOfWeek, sixWeeks: Boolean = false): List<List<LocalDate?>> {
     val range = monthWindow(month)
     val offset = (range.start.dayOfWeek.ordinal - firstDay.ordinal + 7) % 7
     val days = List(offset) { null } + range.toList()
-    return (days + List((7 - days.size % 7) % 7) { null }).chunked(7)
+    val padding = if (sixWeeks) 6 * 7 - days.size else (7 - days.size % 7) % 7
+    return (days + List(padding) { null }).chunked(7)
 }
 
 @Composable
-internal fun CalendarMonthGrid(month: LocalDate, dayContent: @Composable (LocalDate, Modifier) -> Unit) {
+internal fun CalendarMonthGrid(
+    month: LocalDate,
+    pickerRowHeight: Dp? = null,
+    dayContent: @Composable (LocalDate, Modifier) -> Unit,
+) {
     val firstDay = LocalFirstDayOfWeek.current
-    val weeks = remember(month.year, month.month, firstDay) { monthRows(month, firstDay) }
+    val weeks = remember(month.year, month.month, firstDay, pickerRowHeight) {
+        monthRows(month, firstDay, sixWeeks = pickerRowHeight != null)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth()) {
             for (column in weekdays.indices) Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -38,7 +47,7 @@ internal fun CalendarMonthGrid(month: LocalDate, dayContent: @Composable (LocalD
             }
         }
         for (week in weeks) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = pickerRowHeight ?: 0.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 for (day in week) {
                     if (day == null) Spacer(Modifier.weight(1f))
                     else dayContent(day, Modifier.weight(1f))

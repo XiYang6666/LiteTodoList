@@ -12,6 +12,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
+import top.xiyang6666.lite_todo_list.android.ui.components.LocalPickerGroup
 import top.xiyang6666.lite_todo_list.android.ui.components.DateField
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorBlock
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorError
@@ -77,10 +78,12 @@ internal fun PatchEditor(agenda: Agenda, source: ResolvedEvent, draft: PatchDraf
         }
     }
     if (ready) adding?.let { add ->
-        PatchDialog(agenda, source, add, { adding = null }) { patch ->
-            change(if (add) draft.copy(additions = draft.additions + patch)
-                else draft.copy(exclusions = draft.exclusions + patch))
-            adding = null
+        CompositionLocalProvider(LocalPickerGroup provides null) {
+            PatchDialog(agenda, source, add, { adding = null }) { patch ->
+                change(if (add) draft.copy(additions = draft.additions + patch)
+                    else draft.copy(exclusions = draft.exclusions + patch))
+                adding = null
+            }
         }
     }
 }

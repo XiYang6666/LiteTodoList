@@ -193,9 +193,19 @@ internal fun ScheduleRuleForm(
             },
             label = TimeKind.DATES.label, hint = {
                 if (effectiveDates != null) {
+                    val fromPicker = rememberPicker()
+                    val throughPicker = rememberPicker()
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BoundaryChip("不早于", bounds?.startLimit, agenda.today) { start = it; error = null }
-                        BoundaryChip("不晚于", bounds?.endLimit, agenda.today) { end = it; error = null }
+                        BoundaryChip("不早于", bounds?.startLimit, agenda.today, fromPicker) { start = it; error = null }
+                        BoundaryChip("不晚于", bounds?.endLimit, agenda.today, throughPicker) { end = it; error = null }
+                    }
+                    DatePickerPanel(fromPicker, "不早于", bounds?.startLimit ?: agenda.today) {
+                        start = it.toString()
+                        error = null
+                    }
+                    DatePickerPanel(throughPicker, "不晚于", bounds?.endLimit ?: agenda.today) {
+                        end = it.toString()
+                        error = null
                     }
                     if (effectiveDates.isEmpty()) Text("无匹配日期")
                 }
@@ -243,29 +253,24 @@ internal fun LocalDate.boundaryLabel(today: LocalDate): String =
     if (year == today.year) "${month.ordinal + 1}/$day" else "$year/${month.ordinal + 1}/$day"
 
 @Composable
-private fun BoundaryChip(label: String, date: LocalDate?, today: LocalDate, update: (String?) -> Unit) {
-    var picking by rememberSaveable { mutableStateOf(false) }
+private fun BoundaryChip(label: String, date: LocalDate?, today: LocalDate, picker: PickerHandle, update: (String?) -> Unit) {
     FilterChip(
         selected = date != null,
-        onClick = { picking = true },
+        onClick = picker::toggle,
         label = { Text(if (date == null) label else "$label ${date.boundaryLabel(today)}") },
         trailingIcon = if (date == null) null else ({
-            IconButton(onClick = { update(null) }, modifier = Modifier.size(24.dp)) {
+            IconButton(onClick = { picker.close(); update(null) }, modifier = Modifier.size(24.dp)) {
                 Icon(painterResource(R.drawable.ic_add), "清除${label}限制", Modifier.size(18.dp).rotate(45f))
             }
         }),
     )
-    if (picking) DateSelectionForm("${label}日期", date ?: today, close = { picking = false }) {
-        update(it.toString())
-        picking = false
-    }
 }
 
 @Composable
 internal fun SharedFieldControls(
     id: String?, time: SharedTime?, choose: () -> Unit, create: () -> Unit, detach: () -> Unit,
     remove: (() -> Unit)? = null, label: String, isSlot: Boolean = false,
-    hint: @Composable () -> Unit = {}, content: @Composable () -> Unit,
+    hint: @Composable () -> Unit = {}, content: @Composable ((@Composable () -> Unit)?) -> Unit,
 ) {
     val menu: @Composable () -> Unit = {
         MoreMenu("$label 的更多操作") { hide ->
@@ -280,8 +285,8 @@ internal fun SharedFieldControls(
         }
     }
     if (isSlot) {
-        TimeEntryCard(menu) {
-            if (id == null) content() else LinkedValueContent(time)
+        TimeEntryCard {
+            if (id == null) content(menu) else TimeEntryHeader(menu) { LinkedValueContent(time) }
         }
     } else {
         EditorBlock(null) {
@@ -296,30 +301,33 @@ internal fun SharedFieldControls(
                     menu()
                 }
             }
-            if (id == null) content() else LinkedValueCard(time)
+            if (id == null) content(null) else LinkedValueCard(time)
             hint()
         }
     }
 }
 
 @Composable
-internal fun TimeEntryCard(menu: (@Composable () -> Unit)?, content: @Composable () -> Unit) {
+internal fun TimeEntryCard(content: @Composable () -> Unit) {
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = if (menu == null) 12.dp else 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) { content() }
+    }
+}
+
+@Composable
+internal fun TimeEntryHeader(menu: (@Composable () -> Unit)?, content: @Composable () -> Unit) {
+    if (menu == null) {
+        content()
+        return
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            Modifier.weight(1f).heightIn(min = 64.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
         ) {
-            Column(
-                Modifier.weight(1f).heightIn(min = 64.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            ) {
-                content()
-            }
-            menu?.invoke()
+            content()
         }
+        Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) { menu() }
     }
 }
 

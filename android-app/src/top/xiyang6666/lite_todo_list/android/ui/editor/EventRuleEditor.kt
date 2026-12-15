@@ -18,20 +18,31 @@ import top.xiyang6666.lite_todo_list.core.model.*
 import top.xiyang6666.lite_todo_list.core.sync.*
 
 @Composable
-internal fun TimeSlotEditor(start: String, end: String, change: (String, String) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val scale = LocalDensity.current.fontScale
-        if (stackTimeFields(maxWidth.value, scale, start, end)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TimeField(stringResource(R.string.start_time), start) { change(it, end) }
-                TimeField(stringResource(R.string.end_time), end, allowEndOfDay = true) { change(start, it) }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TimeField(stringResource(R.string.start_time), start, Modifier.weight(1f)) { change(it, end) }
-                TimeField(stringResource(R.string.end_time), end, Modifier.weight(1f), allowEndOfDay = true) { change(start, it) }
+internal fun TimeSlotEditor(
+    start: String, end: String, menu: (@Composable () -> Unit)? = null, change: (String, String) -> Unit,
+) {
+    val from = rememberPicker()
+    val through = rememberPicker()
+    val startLabel = stringResource(R.string.start_time)
+    val endLabel = stringResource(R.string.end_time)
+    Column(Modifier.fillMaxWidth()) {
+        TimeEntryHeader(menu) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (stackTimeFields(maxWidth.value, LocalDensity.current.fontScale, start, end)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PickerButton(startLabel, start, from)
+                        PickerButton(endLabel, end, through)
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PickerButton(startLabel, start, from, Modifier.weight(1f))
+                        PickerButton(endLabel, end, through, Modifier.weight(1f))
+                    }
+                }
             }
         }
+        TimePickerPanel(from, startLabel, start) { change(it, end) }
+        TimePickerPanel(through, endLabel, end, allowEndOfDay = true) { change(start, it) }
     }
 }
 
@@ -56,6 +67,8 @@ internal fun EventRuleEditor(
     var slots by rememberSaveable(stateSaver = SlotDraftSaver) {
         mutableStateOf<List<SlotDraft>>(initialSlots?.map { SlotDraft.from(it) } ?: listOf(SlotDraft.Literal()))
     }
+    // A removed or replaced row must not transfer its open wheels to another slot.
+    var slotRevision by rememberSaveable { mutableIntStateOf(0) }
     val recurring = rule as? EventRule.Recurring
     fun schedule() = if (allDay) EventDaySchedule.AllDay else slots.toSchedule()
     ScheduleRuleForm(
@@ -63,7 +76,10 @@ internal fun EventRuleEditor(
         RuleDatesDraft.initial(rule, agenda.resolver, agenda.today), recurring?.dateRange, recurring?.recurrence, close,
         onOnce = { save(EventRule.Once(it, schedule())) },
         onRecurring = { dates, repeat -> save(EventRule.Recurring(dates, schedule(), repeat)) },
-        onSlots = { target, choices -> slots = slots.applySlots(target, choices) },
+        onSlots = { target, choices ->
+            slots = slots.applySlots(target, choices)
+            if (target is PickerTarget.ReplaceSlot) slotRevision++
+        },
     ) {
         fun setSlots(updated: List<SlotDraft>) {
             slots = updated
@@ -75,7 +91,7 @@ internal fun EventRuleEditor(
                 FilterChip(!allDay, { allDay = false }, label = { Text(stringResource(R.string.rule_time_slots)) })
             }
             if (!allDay) {
-                slots.forEachIndexed { i, draft ->
+                for ((i, draft) in slots.withIndex()) key(slotRevision, i) {
                     val id = (draft as? SlotDraft.Reference)?.id?.toString()
                     val linked = lookup(id) as? SharedTimeSlot
                     val destination = PickerTarget.ReplaceSlot(i)
@@ -85,9 +101,12 @@ internal fun EventRuleEditor(
                             val literal = linked?.let { SlotDraft.Literal(it.value) } ?: SlotDraft.Literal()
                             setSlots(slots.replaceSlot(i, literal))
                         },
-                        if (slots.size > 1) ({ setSlots(slots.filterIndexed { j, _ -> i != j }) }) else null,
-                        "时段 ${i + 1}", isSlot = true) {
-                        if (draft is SlotDraft.Literal) TimeSlotEditor(draft.start, draft.end) { start, end ->
+                        if (slots.size > 1) ({
+                            setSlots(slots.filterIndexed { j, _ -> i != j })
+                            slotRevision++
+                        }) else null,
+                        "时段 ${i + 1}", isSlot = true) { menu ->
+                        if (draft is SlotDraft.Literal) TimeSlotEditor(draft.start, draft.end, menu) { start, end ->
                             setSlots(slots.replaceSlot(i, SlotDraft.Literal(start, end)))
                         }
                     }

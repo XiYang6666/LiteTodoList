@@ -237,6 +237,7 @@ class EventEditorTest {
         assertNull(replacePublicationTime(both, null, evening))
         assertNull(replacePublicationTime(both, morning, evening))
         assertEquals(setOf(morning, noon), replacePublicationTime(both, evening, noon))
+        assertEquals(listOf(noon, evening), replacePublicationTime(linkedSetOf(morning, evening), morning, noon)?.toList())
     }
 
     @Test

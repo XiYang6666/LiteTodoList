@@ -38,8 +38,9 @@ import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
 import top.xiyang6666.lite_todo_list.android.ui.components.MenuAction
 import top.xiyang6666.lite_todo_list.android.ui.components.MoreMenu
 import top.xiyang6666.lite_todo_list.android.ui.components.RuleCard
-import top.xiyang6666.lite_todo_list.android.ui.components.TimeField
-import top.xiyang6666.lite_todo_list.android.ui.components.TimeSelectionForm
+import top.xiyang6666.lite_todo_list.android.ui.components.PickerButton
+import top.xiyang6666.lite_todo_list.android.ui.components.TimePickerPanel
+import top.xiyang6666.lite_todo_list.android.ui.components.rememberPicker
 import top.xiyang6666.lite_todo_list.android.ui.components.shortLabel
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
@@ -202,43 +203,53 @@ private fun PublicationRuleEditor(
     val times = remember(encodedTimes) {
         encodedTimes.split(',').filter(String::isNotEmpty).map(LocalTime::parse).toSet()
     }
-    var adding by rememberSaveable { mutableStateOf(false) }
-    var duplicate by rememberSaveable { mutableStateOf(false) }
+    fun duplicateError(previous: LocalTime?, value: String): String? {
+        val selected = LocalTime.parse(value)
+        return "该发布时间已存在".takeIf { previous != selected && selected in times }
+    }
     fun updateTime(previous: LocalTime?, selected: LocalTime) {
         val updated = replacePublicationTime(times, previous, selected)
-        duplicate = updated == null
-        if (updated != null) encodedTimes = updated.sorted().joinToString(",")
+        if (updated != null) encodedTimes = updated.joinToString(",")
     }
     val dates = rule?.let { agenda.resolver.dates(it.dateRange) } ?: agenda.today..agenda.today.plus(1, DateTimeUnit.YEAR)
     ScheduleRuleForm(
         agenda, actions, stringResource(R.string.publication_rule),
         RuleDatesDraft(true, null, dates.start.toString(), dates.endInclusive.toString()),
         rule?.dateRange, rule?.recurrence, close,
-        onRecurring = { range, repeat -> save(TodoPublicationRule(range, repeat, times)) },
+        onRecurring = { range, repeat -> save(TodoPublicationRule(range, repeat, times.sorted().toSet())) },
     ) {
         EditorBlock("发布时间") {
-            for (time in times.sorted()) key(time) {
+            // Keep the active wheel in place while its time changes.
+            for ((index, time) in times.withIndex()) key(times.size, index) {
                 val menu: @Composable () -> Unit = {
                     MoreMenu("管理发布时间 $time") { closeMenu ->
                         MenuAction("移除发布时间", closeMenu, destructive = true, icon = R.drawable.ic_delete_outline) {
-                            encodedTimes = (times - time).sorted().joinToString(",")
-                            duplicate = false
+                            encodedTimes = (times - time).joinToString(",")
                         }
                     }
                 }
-                TimeEntryCard(menu.takeIf { times.size > 1 }) {
-                    TimeField("发布时间", time.toString()) { updateTime(time, LocalTime.parse(it)) }
+                TimeEntryCard {
+                    val picker = rememberPicker()
+                    TimeEntryHeader(menu.takeIf { times.size > 1 }) {
+                        PickerButton("发布时间", time.toString(), picker)
+                    }
+                    TimePickerPanel(picker, "发布时间", time.toString(), errorFor = { duplicateError(time, it) }) {
+                        updateTime(time, LocalTime.parse(it))
+                    }
                 }
             }
-            TextButton(onClick = { adding = true }) { ActionLabel(R.drawable.ic_add, "添加发布时间") }
-            EditorError("该发布时间已存在".takeIf { duplicate })
-            if (adding) TimeSelectionForm("发布时间", "09:00", close = { adding = false }) {
+            val adding = rememberPicker()
+            TextButton(onClick = adding::toggle) { ActionLabel(R.drawable.ic_add, "添加发布时间") }
+            TimePickerPanel(adding, "发布时间", "09:00", adding = true, errorFor = { duplicateError(null, it) }) {
                 updateTime(null, LocalTime.parse(it))
-                adding = false
             }
         }
     }
 }
 
 internal fun replacePublicationTime(times: Set<LocalTime>, previous: LocalTime?, selected: LocalTime): Set<LocalTime>? =
-    if (selected != previous && selected in times) null else (if (previous == null) times else times - previous) + selected
+    when {
+        selected != previous && selected in times -> null
+        previous == null -> times + selected
+        else -> times.mapTo(linkedSetOf()) { if (it == previous) selected else it }
+    }

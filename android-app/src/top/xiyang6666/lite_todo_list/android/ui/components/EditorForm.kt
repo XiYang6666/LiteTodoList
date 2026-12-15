@@ -2,6 +2,8 @@ package top.xiyang6666.lite_todo_list.android.ui.components
 
 import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.R
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -35,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -59,7 +62,10 @@ internal fun EditorForm(
     primaryIcon: Int? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = { if (!saveState.saving) close() },
+    val pickers = rememberPickerGroup()
+    Dialog(onDismissRequest = {
+        if (pickers.active != null) pickers.select(null) else if (!saveState.saving) close()
+    },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         val window = (view.parent as? DialogWindowProvider)?.window
@@ -71,7 +77,7 @@ internal fun EditorForm(
                 controller.isAppearanceLightNavigationBars = !dark
             }
         }
-        EditorPage(title, primaryLabel, scroll, close, submit, saveState, enabled, backLabel, contentPadding, primaryIcon, content)
+        EditorPage(title, primaryLabel, scroll, close, submit, saveState, enabled, backLabel, contentPadding, primaryIcon, pickers, content)
     }
 }
 
@@ -90,14 +96,18 @@ internal fun EditorPage(
     backLabel: String = stringResource(R.string.action_back),
     contentPadding: Dp = 16.dp,
     primaryIcon: Int? = null,
+    pickers: PickerGroup = rememberPickerGroup(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val picking = pickers.active != null
+    BackHandler(picking) { pickers.select(null) }
+    ConfirmDiscard(pickers.pending != null, { pickers.pending = null }) { pickers.select(pickers.pending) }
     Scaffold(
         modifier = Modifier.fillMaxSize().imePadding(),
         topBar = {
             TopAppBar(title = { Text(title) }, navigationIcon = {
-                TextButton(onClick = close, enabled = !saveState.saving && !saveState.done) { Text(backLabel) }
+                TextButton(onClick = { if (picking) pickers.select(null) else close() }, enabled = !saveState.saving && !saveState.done) { Text(backLabel) }
             })
         },
         bottomBar = {
@@ -110,7 +120,7 @@ internal fun EditorPage(
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     Button(onClick = { focus.clearFocus(); submit() },
-                        enabled = enabled && !saveState.saving && !saveState.done,
+                        enabled = enabled && (!picking || pickers.liveValueReady) && !saveState.saving && !saveState.done,
                         modifier = Modifier.fillMaxWidth()) {
                         if (primaryIcon != null && !saveState.saving) ActionLabel(primaryIcon, primaryLabel)
                         else Text(if (saveState.saving) stringResource(R.string.saving) else primaryLabel)
@@ -119,11 +129,11 @@ internal fun EditorPage(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).onGloballyPositioned { pickers.resizeViewport(it, scroll) }) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(scroll).padding(contentPadding),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content,
+                content = { CompositionLocalProvider(LocalPickerGroup provides pickers) { content() } },
             )
             if (saveState.saving) Box(Modifier.matchParentSize()
                 .clickable(interactionSource = null, indication = null) {}

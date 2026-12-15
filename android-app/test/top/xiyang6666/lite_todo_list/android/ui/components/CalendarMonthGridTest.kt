@@ -37,6 +37,19 @@ class CalendarMonthGridTest {
     }
 
     @Test
+    fun pickerReservesSixWeeksWithoutAddingSelectableDates() {
+        for ((month, count) in listOf(2 to 4, 3 to 5, 5 to 6)) {
+            val start = LocalDate(2021, month, 1)
+            val compact = monthRows(start, DayOfWeek.MONDAY)
+            val picker = monthRows(start, DayOfWeek.MONDAY, sixWeeks = true)
+            assertEquals(count, compact.size)
+            assertEquals(6, picker.size)
+            assertEquals(compact, picker.take(count))
+            assertEquals(List<LocalDate?>((6 - count) * 7) { null }, picker.drop(count).flatten())
+        }
+    }
+
+    @Test
     fun typedDatesRespectCalendarJumpLimits() {
         assertEquals(LocalDate(1, 1, 1), parseDateInput("0001-01-01"))
         assertEquals(LocalDate(9999, 12, 31), parseDateInput("9999-12-31"))
