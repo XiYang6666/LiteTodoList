@@ -149,94 +149,97 @@ internal fun ScheduleRuleForm(
     }
     fun currentDates() = requireNotNull(dateRange(checkNotNull(draft.from), checkNotNull(draft.through))) { "日期范围无效" }
     fun currentRepeat() = requireNotNull(repeat.value) { "请至少选择一周中的一天" }
-    EditorForm(
-        title,
-        stringResource(R.string.action_apply_rule), rememberScrollState(), close,
-        backLabel = stringResource(R.string.action_cancel),
-        saveState = EditorSave(error = error), submit = {
-            try {
-                if (draft.recurring) {
-                    val dates = rangeId?.let { FieldValue.Reference(Uuid.parse(it), bounds) } ?: FieldValue.Literal(currentDates())
-                    val recurrence = repeatId?.let { FieldValue.Reference(Uuid.parse(it), adjustment) } ?: FieldValue.Literal(currentRepeat())
-                    require(rangeId == null || range != null) { "日期范围不可用，请更换关联" }
-                    require(repeatId == null || pattern != null) { "重复规则不可用，请更换关联" }
-                    onRecurring(dates, recurrence)
-                } else {
-                    checkNotNull(onOnce)(checkNotNull(draft.date))
-                }
-            } catch (ex: IllegalArgumentException) {
-                error = ex.message
-            }
-    }) {
-        if (onOnce != null) EditorBlock(stringResource(R.string.event_rule_type)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(!draft.recurring, {
-                    val start = if (rangeId != null) effectiveDates?.start else draft.from?.let { LocalDate.parse(it) }
-                    draft = draft.selectOnce(start ?: agenda.today)
-                    error = null
-                }, label = { Text(stringResource(R.string.rule_once)) })
-                FilterChip(draft.recurring, {
-                    draft = draft.selectRecurring()
-                    error = null
-                }, label = { Text(stringResource(R.string.rule_recurring)) })
-            }
-        }
-        if (!draft.recurring) {
-            EditorBlock(null) {
-                DateField(stringResource(R.string.rule_date), checkNotNull(draft.date)) {
-                    draft = draft.copy(date = it)
-                    error = null
-                }
-            }
-        } else SharedFieldControls(rangeId, range, { choose(PickerTarget.DateRange) },
-            { create(PickerTarget.DateRange) { SharedDateRange(TimeKind.DATES.label, currentDates()) } },
-            {
-                if (effectiveDates?.isEmpty() == true) error = "当前范围为空，请先调整边界"
-                else apply(PickerTarget.DateRange, listOf(TimeChoice(null,
-                    SharedDateRange(TimeKind.DATES.label, effectiveDates ?: agenda.today..agenda.today))))
-            },
-            label = TimeKind.DATES.label, hint = {
-                if (effectiveDates != null) {
-                    val fromPicker = rememberPicker()
-                    val throughPicker = rememberPicker()
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BoundaryChip("不早于", bounds?.startLimit, agenda.today, fromPicker) { start = it; error = null }
-                        BoundaryChip("不晚于", bounds?.endLimit, agenda.today, throughPicker) { end = it; error = null }
-                    }
-                    DatePickerPanel(fromPicker, "不早于", bounds?.startLimit ?: agenda.today) {
-                        start = it.toString()
-                        error = null
-                    }
-                    DatePickerPanel(throughPicker, "不晚于", bounds?.endLimit ?: agenda.today) {
-                        end = it.toString()
-                        error = null
-                    }
-                    if (effectiveDates.isEmpty()) Text("无匹配日期")
-                }
-            }) {
-            DateRangeFields(checkNotNull(draft.from), { draft = draft.copy(from = it); error = null },
-                checkNotNull(draft.through), { draft = draft.copy(through = it); error = null })
-        }
-        TimeFieldsScope(::lookup, ::choose, ::create) { error = null }.timeFields()
-        if (draft.recurring) SharedFieldControls(repeatId, pattern, { choose(PickerTarget.Recurrence) },
-            { create(PickerTarget.Recurrence) { SharedRecurrence(TimeKind.REPEAT.label, currentRepeat()) } },
-            { apply(PickerTarget.Recurrence, listOf(TimeChoice(null, SharedRecurrence(TimeKind.REPEAT.label, effectiveRepeat ?: Recurrence.Daily)))) },
-            label = TimeKind.REPEAT.label, hint = {
-                if (pattern != null) {
-                    if (adjustment == null) {
-                        TextButton({
-                            val base = RecurrenceCondition.Include(DateSelector.Base)
-                            adjustmentJson = Json.encodeToString(Recurrence(listOf(RecurrenceConditionGroup(listOf(base)))))
-                        }) { Text("调整重复规则") }
+    CompositionLocalProvider(LocalPickerToday provides agenda.today) {
+        EditorForm(
+            title,
+            stringResource(R.string.action_apply_rule), rememberScrollState(), close,
+            backLabel = stringResource(R.string.action_cancel),
+            saveState = EditorSave(error = error), submit = {
+                try {
+                    if (draft.recurring) {
+                        val dates = rangeId?.let { FieldValue.Reference(Uuid.parse(it), bounds) } ?: FieldValue.Literal(currentDates())
+                        val recurrence = repeatId?.let { FieldValue.Reference(Uuid.parse(it), adjustment) } ?: FieldValue.Literal(currentRepeat())
+                        require(rangeId == null || range != null) { "日期范围不可用，请更换关联" }
+                        require(repeatId == null || pattern != null) { "重复规则不可用，请更换关联" }
+                        onRecurring(dates, recurrence)
                     } else {
-                        AdvancedRecurrenceEditor(adjustment.rule) { adjustmentJson = Json.encodeToString(it) }
-                        TextButton({ adjustmentJson = null }) { Text("清除调整") }
+                        checkNotNull(onOnce)(checkNotNull(draft.date))
+                    }
+                } catch (ex: IllegalArgumentException) {
+                    error = ex.message
+                }
+        }) {
+            Text("时区 ${agenda.zone.id}", style = MaterialTheme.typography.bodySmall)
+            if (onOnce != null) EditorBlock(stringResource(R.string.event_rule_type)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!draft.recurring, {
+                        val start = if (rangeId != null) effectiveDates?.start else draft.from?.let { LocalDate.parse(it) }
+                        draft = draft.selectOnce(start ?: agenda.today)
+                        error = null
+                    }, label = { Text(stringResource(R.string.rule_once)) })
+                    FilterChip(draft.recurring, {
+                        draft = draft.selectRecurring()
+                        error = null
+                    }, label = { Text(stringResource(R.string.rule_recurring)) })
+                }
+            }
+            if (!draft.recurring) {
+                EditorBlock(null) {
+                    DateField(stringResource(R.string.rule_date), checkNotNull(draft.date)) {
+                        draft = draft.copy(date = it)
+                        error = null
                     }
                 }
-                IntervalHint(if (repeatId != null) effectiveRepeat else repeat.value,
-                    if (rangeId != null) range?.value?.start else dateRange(checkNotNull(draft.from), checkNotNull(draft.through))?.start)
-            }) {
-            key(revision) { RecurrenceEditor(repeat) { error = null } }
+            } else SharedFieldControls(rangeId, range, { choose(PickerTarget.DateRange) },
+                { create(PickerTarget.DateRange) { SharedDateRange(TimeKind.DATES.label, currentDates()) } },
+                {
+                    if (effectiveDates?.isEmpty() == true) error = "当前范围为空，请先调整边界"
+                    else apply(PickerTarget.DateRange, listOf(TimeChoice(null,
+                        SharedDateRange(TimeKind.DATES.label, effectiveDates ?: agenda.today..agenda.today))))
+                },
+                label = TimeKind.DATES.label, hint = {
+                    if (effectiveDates != null) {
+                        val fromPicker = rememberPicker()
+                        val throughPicker = rememberPicker()
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BoundaryChip("不早于", bounds?.startLimit, agenda.today, fromPicker) { start = it; error = null }
+                            BoundaryChip("不晚于", bounds?.endLimit, agenda.today, throughPicker) { end = it; error = null }
+                        }
+                        DatePickerPanel(fromPicker, "不早于", bounds?.startLimit ?: agenda.today) {
+                            start = it.toString()
+                            error = null
+                        }
+                        DatePickerPanel(throughPicker, "不晚于", bounds?.endLimit ?: agenda.today) {
+                            end = it.toString()
+                            error = null
+                        }
+                        if (effectiveDates.isEmpty()) Text("无匹配日期")
+                    }
+                }) {
+                DateRangeFields(checkNotNull(draft.from), { draft = draft.copy(from = it); error = null },
+                    checkNotNull(draft.through), { draft = draft.copy(through = it); error = null })
+            }
+            TimeFieldsScope(::lookup, ::choose, ::create) { error = null }.timeFields()
+            if (draft.recurring) SharedFieldControls(repeatId, pattern, { choose(PickerTarget.Recurrence) },
+                { create(PickerTarget.Recurrence) { SharedRecurrence(TimeKind.REPEAT.label, currentRepeat()) } },
+                { apply(PickerTarget.Recurrence, listOf(TimeChoice(null, SharedRecurrence(TimeKind.REPEAT.label, effectiveRepeat ?: Recurrence.Daily)))) },
+                label = TimeKind.REPEAT.label, hint = {
+                    if (pattern != null) {
+                        if (adjustment == null) {
+                            TextButton({
+                                val base = RecurrenceCondition.Include(DateSelector.Base)
+                                adjustmentJson = Json.encodeToString(Recurrence(listOf(RecurrenceConditionGroup(listOf(base)))))
+                            }) { Text("调整重复规则") }
+                        } else {
+                            AdvancedRecurrenceEditor(adjustment.rule) { adjustmentJson = Json.encodeToString(it) }
+                            TextButton({ adjustmentJson = null }) { Text("清除调整") }
+                        }
+                    }
+                    IntervalHint(if (repeatId != null) effectiveRepeat else repeat.value,
+                        if (rangeId != null) range?.value?.start else dateRange(checkNotNull(draft.from), checkNotNull(draft.through))?.start)
+                }) {
+                key(revision) { RecurrenceEditor(repeat) { error = null } }
+            }
         }
     }
     if (target != null) {

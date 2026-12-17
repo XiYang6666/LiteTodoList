@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import top.xiyang6666.lite_todo_list.android.ui.components.TimeZoneField
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
@@ -159,7 +160,9 @@ internal fun EventEditor(
     }
     val index = editing
     if (index != null) {
-        EventRuleEditor(agenda, actions, rules.getOrNull(index) ?: seed?.let { Json.decodeFromString<EventRule>(it) },
+        val ruleZone = TimeZone.of(zone)
+        val ruleAgenda = agenda.copy(zone = ruleZone, today = agenda.now.toLocalDateTime(ruleZone).date)
+        EventRuleEditor(ruleAgenda, actions, rules.getOrNull(index) ?: seed?.let { Json.decodeFromString<EventRule>(it) },
             index == rules.size, { editing = null; seed = null }) { rule ->
             val updated = rules.toMutableList()
             if (index == updated.size) updated.add(rule) else updated[index] = rule
@@ -220,8 +223,10 @@ internal fun EventEditor(
         }
         EditorBlock(stringResource(R.string.event_rule)) {
             FieldVisibility(timed) {
-                OutlinedTextField(zone, { zone = it; if (errorField == "zone") errorField = null },
-                    Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.time_zone)) }, singleLine = true, isError = errorField == "zone")
+                TimeZoneField(zone, agenda.zone, agenda.now) {
+                    zone = it
+                    if (errorField == "zone") errorField = null
+                }
                 EditorError(stringResource(R.string.invalid_zone).takeIf { errorField == "zone" })
             }
             rules.forEachIndexed { ruleIndex, rule ->

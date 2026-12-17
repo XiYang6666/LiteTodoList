@@ -21,6 +21,8 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.LocalTime
+import top.xiyang6666.lite_todo_list.android.ui.components.TimeZoneField
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.serialization.json.Json
@@ -87,7 +89,9 @@ internal fun TemplateEditor(
 
     val index = editing
     if (index != null) {
-        PublicationRuleEditor(agenda, actions, rules.getOrNull(index) ?: seed?.let { Json.decodeFromString<TodoPublicationRule>(it) }, { editing = null; seed = null }) { rule ->
+        val ruleZone = TimeZone.of(zone)
+        val ruleAgenda = agenda.copy(zone = ruleZone, today = agenda.now.toLocalDateTime(ruleZone).date)
+        PublicationRuleEditor(ruleAgenda, actions, rules.getOrNull(index) ?: seed?.let { Json.decodeFromString<TodoPublicationRule>(it) }, { editing = null; seed = null }) { rule ->
             val updated = rules.toMutableList()
             if (index == updated.size) updated.add(rule) else updated[index] = rule
             rulesJson = Json.encodeToString(updated)
@@ -139,8 +143,10 @@ internal fun TemplateEditor(
             category.Field()
         }
         EditorBlock(stringResource(R.string.publication_rule)) {
-            OutlinedTextField(zone, { zone = it; if (errorField == "zone") errorField = null },
-                Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.time_zone)) }, singleLine = true, isError = errorField == "zone")
+            TimeZoneField(zone, agenda.zone, agenda.now) {
+                zone = it
+                if (errorField == "zone") errorField = null
+            }
             EditorError(stringResource(R.string.invalid_zone).takeIf { errorField == "zone" })
             rules.forEachIndexed { ruleIndex, rule ->
                 RuleCard(stringResource(R.string.publication_rule), edit = { editing = ruleIndex }, duplicate = agenda.resolver.snapshot(rule)?.takeUnless { it.dates.isEmpty() }?.let { resolved -> {

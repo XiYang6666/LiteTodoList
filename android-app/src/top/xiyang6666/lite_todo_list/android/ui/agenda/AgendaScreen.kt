@@ -277,9 +277,9 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                 "todo" -> {
                     val todo = (original as? RecordValue.Todo)?.todo
                     val picker = rememberCategoryPicker(todo?.categoryId ?: defaultCategory, actions)
-                    TodoEditor(agenda.today, agenda.zone, todo, editor.copying, save, picker, close) { title, description, deadline, publishAt ->
+                    TodoEditor(agenda.now, agenda.zone, todo, editor.copying, save, picker, close) { title, description, deadline, publishAt, endOfDay ->
                         submit(RecordEdit.Task(Todo(title, description, deadline, TodoStatus.INCOMPLETE, publishAt, picker.id,
-                            deadlineAtEndOfDay = todo?.deadline == deadline && todo.deadlineAtEndOfDay)))
+                            deadlineAtEndOfDay = endOfDay)))
                     }
                 }
                 "event" -> {

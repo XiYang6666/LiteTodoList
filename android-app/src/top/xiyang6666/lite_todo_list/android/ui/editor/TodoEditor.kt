@@ -12,12 +12,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import top.xiyang6666.lite_todo_list.android.ui.agenda.CategoryPicker
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import top.xiyang6666.lite_todo_list.android.ui.components.LocalPickerToday
+import top.xiyang6666.lite_todo_list.android.ui.components.TimeZoneField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.plus
 import kotlinx.datetime.LocalDate
+import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -32,6 +39,12 @@ import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
 import top.xiyang6666.lite_todo_list.android.ui.components.TimeField
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import kotlin.time.Instant
+
+internal fun todoDeadline(date: LocalDate, time: String, zone: TimeZone): Instant? {
+    if (time == END_OF_DAY_TIME) return date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
+    val local = LocalDateTime(date, LocalTime.parse(time))
+    return local.toInstant(zone).takeIf { it.toLocalDateTime(zone) == local }
+}
 
 internal enum class TodoInputError { TITLE, DEADLINE, PUBLICATION, ORDER }
 
@@ -52,21 +65,29 @@ internal fun validateTodoTimes(deadline: Instant, validDeadline: Boolean, schedu
 
 @Composable
 internal fun TodoEditor(
-    initialDay: LocalDate,
-    zone: TimeZone,
+    now: Instant,
+    defaultZone: TimeZone,
     todo: Todo?,
     copying: Boolean,
     saveState: EditorSave,
     category: CategoryPicker,
     onDismiss: () -> Unit,
-    onSave: (String, String, Instant, Instant?) -> Unit,
+    onSave: (String, String, Instant, Instant?, Boolean) -> Unit,
 ) {
-    val initialDeadline = todo?.deadline?.toLocalDateTime(zone)
-    val initialPublication = todo?.publishAt?.toLocalDateTime(zone)
+    var zoneId by rememberSaveable { mutableStateOf(defaultZone.id) }
+    val zone = TimeZone.of(zoneId)
+    val initialDay = now.toLocalDateTime(defaultZone).date
+    val initialDeadline = todo?.deadline?.toLocalDateTime(defaultZone)
+    val previousDay = initialDeadline?.date?.plus(-1, DateTimeUnit.DAY)
+    val endsDay = todo == null || (todo.deadlineAtEndOfDay && previousDay != null &&
+        todoDeadline(previousDay, END_OF_DAY_TIME, defaultZone) == todo.deadline)
+    val initialDate = if (endsDay) previousDay ?: initialDay else checkNotNull(initialDeadline).date
+    val initialTime = if (endsDay) END_OF_DAY_TIME else checkNotNull(initialDeadline).time.toString()
+    val initialPublication = todo?.publishAt?.toLocalDateTime(defaultZone)
     var title by rememberSaveable { mutableStateOf(todo?.title.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(todo?.description.orEmpty()) }
-    var dateText by rememberSaveable { mutableStateOf((initialDeadline?.date ?: initialDay).toString()) }
-    var timeText by rememberSaveable { mutableStateOf(initialDeadline?.time?.toString() ?: "23:59") }
+    var dateText by rememberSaveable { mutableStateOf(initialDate.toString()) }
+    var timeText by rememberSaveable { mutableStateOf(initialTime) }
     var publicationDate by rememberSaveable { mutableStateOf((initialPublication?.date ?: initialDay).toString()) }
     var publicationTime by rememberSaveable { mutableStateOf(initialPublication?.time?.toString() ?: "09:00") }
     var scheduled by rememberSaveable { mutableStateOf(initialPublication != null) }
@@ -74,11 +95,10 @@ internal fun TodoEditor(
     var error by rememberSaveable { mutableStateOf<TodoInputError?>(null) }
     val message = error?.message()
     val date = LocalDate.parse(dateText)
-    val time = LocalTime.parse(timeText)
     val publication =
         if (scheduled) LocalDateTime(LocalDate.parse(publicationDate), LocalTime.parse(publicationTime)) else null
-    val dirty = category.dirty || title != todo?.title.orEmpty() || description != todo?.description.orEmpty() ||
-            date != (initialDeadline?.date ?: initialDay) || time != (initialDeadline?.time ?: LocalTime(23, 59)) ||
+    val dirty = zone != defaultZone || category.dirty || title != todo?.title.orEmpty() || description != todo?.description.orEmpty() ||
+            date != initialDate || timeText != initialTime ||
             publication != initialPublication
     val canEdit = !saveState.saving && !saveState.done
     val requestClose = {
@@ -96,14 +116,19 @@ internal fun TodoEditor(
                 error = TodoInputError.TITLE
                 return@submit
             }
-            val local = LocalDateTime(date, time)
-            val deadline = if (local == initialDeadline) todo.deadline else local.toInstant(zone)
+            val deadline = if (todo != null && zone == defaultZone && date == initialDate && timeText == initialTime) todo.deadline
+                else todoDeadline(date, timeText, zone)
+            if (deadline == null) {
+                error = TodoInputError.DEADLINE
+                return@submit
+            }
             val publishAt = publication?.let {
-                if (it == initialPublication) todo.publishAt
+                if (zone == defaultZone && it == initialPublication) todo.publishAt
                 else it.toInstant(zone).takeIf { instant -> instant.toLocalDateTime(zone) == it }
             }
-            error = validateTodoTimes(deadline, deadline.toLocalDateTime(zone) == local, scheduled, publishAt)
-            if (error == null) onSave(title.trim(), description.trim(), deadline, publishAt)
+            error = validateTodoTimes(deadline, true, scheduled, publishAt)
+            if (error == null) onSave(title.trim(), description.trim(), deadline, publishAt, timeText == END_OF_DAY_TIME ||
+                (todo?.deadlineAtEndOfDay == true && todo.deadline == deadline && !endsDay))
         },
     ) {
         EditorBlock(stringResource(R.string.basic_info)) {
@@ -123,22 +148,29 @@ internal fun TodoEditor(
             )
             category.Field()
         }
-        EditorBlock("截止时间") {
-            Text(zone.id, style = MaterialTheme.typography.bodySmall)
-            DateField("截止日期", date, canEdit) { dateText = it.toString(); error = null }
-            TimeField("截止时间", timeText, enabled = canEdit) { timeText = it; error = null }
-            EditorError(message.takeIf { error == TodoInputError.DEADLINE })
-        }
-        EditorBlock("定时发布") {
-            FieldVisibility(scheduled) {
-                DateField("发布日期", LocalDate.parse(publicationDate), canEdit) {
-                    publicationDate = it.toString(); error = null
+        CompositionLocalProvider(LocalPickerToday provides now.toLocalDateTime(zone).date) {
+            EditorBlock("截止时间") {
+                TimeZoneField(zoneId, defaultZone, todoDeadline(date, timeText, zone) ?: now, canEdit) {
+                    zoneId = it
+                    error = null
                 }
-                TimeField("发布时间", publicationTime, enabled = canEdit) { publicationTime = it; error = null }
-                EditorError(message.takeIf { error == TodoInputError.PUBLICATION || error == TodoInputError.ORDER })
+                if (zone != defaultZone) Text("发布和截止均按此时区输入，保存后按 ${defaultZone.id} 显示。",
+                    style = MaterialTheme.typography.bodySmall)
+                DateField("截止日期", date, canEdit) { dateText = it.toString(); error = null }
+                TimeField("截止时间", timeText, enabled = canEdit, allowEndOfDay = true) { timeText = it; error = null }
+                EditorError(message.takeIf { error == TodoInputError.DEADLINE })
             }
-            TextButton(onClick = { scheduled = !scheduled; error = null }, enabled = canEdit) {
-                Text(if (scheduled) "取消定时发布" else "设置定时发布")
+            EditorBlock("定时发布") {
+                FieldVisibility(scheduled) {
+                    DateField("发布日期", LocalDate.parse(publicationDate), canEdit) {
+                        publicationDate = it.toString(); error = null
+                    }
+                    TimeField("发布时间", publicationTime, enabled = canEdit) { publicationTime = it; error = null }
+                    EditorError(message.takeIf { error == TodoInputError.PUBLICATION || error == TodoInputError.ORDER })
+                }
+                TextButton(onClick = { scheduled = !scheduled; error = null }, enabled = canEdit) {
+                    Text(if (scheduled) "取消定时发布" else "设置定时发布")
+                }
             }
         }
     }
