@@ -70,7 +70,12 @@ internal class PickerGroup(initial: String? = null) {
         if (delta > 0f) scroll.dispatchRawDelta(delta)
     }
 
-    fun toggle(id: String) {
+    fun toggle(id: String, pairedId: String? = null) {
+        if (pairedId != null && active == pairedId && !dirty) {
+            active = id
+            focusedPanel = null
+            return
+        }
         if (active != id && dirty) pending = id
         else select(id.takeUnless { it == active })
     }
@@ -96,9 +101,9 @@ internal class PickerHandle(
     private val clearFocus: () -> Unit,
 ) {
     val expanded get() = group.active == id
-    fun toggle() {
+    fun toggle(paired: PickerHandle? = null) {
         clearFocus()
-        group.toggle(id)
+        group.toggle(id, paired?.id)
     }
     fun close() {
         if (expanded) group.select(null)
@@ -197,9 +202,9 @@ internal fun DateCapsule(
 
 @Composable
 internal fun PickerButton(label: String, value: String, picker: PickerHandle,
-    modifier: Modifier = Modifier, enabled: Boolean = true) {
+    modifier: Modifier = Modifier, enabled: Boolean = true, paired: PickerHandle? = null) {
     val angle by animateFloatAsState(if (picker.expanded) 180f else 0f, tween(FIELD_MS))
-    OutlinedButton(onClick = picker::toggle, modifier = modifier.fillMaxWidth(), enabled = enabled,
+    OutlinedButton(onClick = { picker.toggle(paired) }, modifier = modifier.fillMaxWidth(), enabled = enabled,
         contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         colors = if (picker.expanded) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.outlinedButtonColors()) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

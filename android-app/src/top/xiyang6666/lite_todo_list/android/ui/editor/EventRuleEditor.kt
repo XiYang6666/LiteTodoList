@@ -30,19 +30,29 @@ internal fun TimeSlotEditor(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (stackTimeFields(maxWidth.value, LocalDensity.current.fontScale, start, end)) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PickerButton(startLabel, start, from)
-                        PickerButton(endLabel, end, through)
+                        PickerButton(startLabel, start, from, paired = through)
+                        PickerButton(endLabel, end, through, paired = from)
                     }
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PickerButton(startLabel, start, from, Modifier.weight(1f))
-                        PickerButton(endLabel, end, through, Modifier.weight(1f))
+                        PickerButton(startLabel, start, from, Modifier.weight(1f), paired = through)
+                        PickerButton(endLabel, end, through, Modifier.weight(1f), paired = from)
                     }
                 }
             }
         }
-        TimePickerPanel(from, startLabel, start) { change(it, end) }
-        TimePickerPanel(through, endLabel, end, allowEndOfDay = true) { change(start, it) }
+        // Keep the same panel while switching endpoints, including during its exit animation.
+        var lastEnd by remember { mutableStateOf(false) }
+        val editingEnd = when {
+            through.expanded -> true
+            from.expanded -> false
+            else -> lastEnd
+        }
+        SideEffect { lastEnd = editingEnd }
+        TimePickerPanel(if (editingEnd) through else from, if (editingEnd) endLabel else startLabel,
+            if (editingEnd) end else start, allowEndOfDay = editingEnd) {
+            if (editingEnd) change(start, it) else change(it, end)
+        }
     }
 }
 

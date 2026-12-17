@@ -4,6 +4,10 @@ import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -196,86 +200,107 @@ internal fun TimePickerPanel(
     onSelect: (String) -> Unit,
 ) {
     PickerPanel(picker) {
-        val initialTime = if (initial == END_OF_DAY_TIME) LocalTime(0, 0) else LocalTime.parse(initial)
-        val hours = rememberNumberWheelState(0..23, initialTime.hour, cyclic = true)
-        val minutes = rememberNumberWheelState(0..59, initialTime.minute, cyclic = true)
-        var endOfDay by rememberSaveable { mutableStateOf(initial == END_OF_DAY_TIME) }
-        var keyboard by rememberSaveable { mutableStateOf(false) }
-        var input by rememberSaveable { mutableStateOf(initialTime.toString()) }
-        val moving = !endOfDay && !keyboard && (hours.moving || minutes.moving)
-        val dial = dialTime(parseClockInput(input) ?: initialTime, hours.value, minutes.value).toString()
-        val value = when {
-            endOfDay -> END_OF_DAY_TIME
-            keyboard -> parseTimeInput(input, allowEndOfDay)
-            else -> dial
-        }
-        val error = if (moving) null else value?.let(errorFor)
-        val ready = !moving && value != null && error == null
-        SideEffect {
-            if (adding) picker.changed(value != initial || moving)
-            else picker.liveEdit(ready && value == initial, invalid = value == null || error != null)
-        }
-        LaunchedEffect(value, ready, picker.expanded) {
-            if (picker.expanded && !adding && ready && value != initial) onSelect(value)
-        }
-        fun finish() {
-            if (!picker.expanded || !ready) return
-            if (adding || value != initial) onSelect(value)
-            picker.close()
-        }
-        fun switchMode() {
-            if (keyboard) {
-                if (value == null) return
-                endOfDay = value == END_OF_DAY_TIME
-                if (!endOfDay) {
-                    val parsed = LocalTime.parse(value)
-                    hours.jumpTo(parsed.hour)
-                    minutes.jumpTo(parsed.minute)
+        val requester = remember { BringIntoViewRequester() }
+        val scope = rememberCoroutineScope()
+        val active by rememberUpdatedState(picker)
+        Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester)
+            .animateContentSize(tween(FIELD_MS)) { before, after ->
+                if (after.height > before.height && active.expanded && !active.sheet) {
+                    scope.launch { requester.bringIntoView() }
                 }
-            } else {
-                input = dial
+            }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Reset only the wheel and input state when switching endpoints.
+            key(allowEndOfDay) {
+                TimePickerContent(picker, label, initial, allowEndOfDay, adding, errorFor, onSelect)
             }
-            keyboard = !keyboard
         }
-        if (picker.sheet || adding) Text("$label  ${value ?: initial}", style = MaterialTheme.typography.titleMedium)
-        FieldVisibility(!endOfDay) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    InputMode(keyboard) { typing ->
-                        if (typing) {
-                            PickerInput(input, { input = it }, "输入时间", "HH:mm 或 HH:mm:ss",
-                                "请输入有效的时间，例如 09:30".takeIf { value == null }, ::finish)
-                        } else {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NumberWheel("小时", hours, Modifier.weight(1f), label = ::clockDigits)
-                                NumberWheel("分钟", minutes, Modifier.weight(1f), label = ::clockDigits)
-                            }
+    }
+}
+
+@Composable
+private fun TimePickerContent(
+    picker: PickerHandle, label: String, initial: String, allowEndOfDay: Boolean, adding: Boolean,
+    errorFor: (String) -> String?, onSelect: (String) -> Unit,
+) {
+    val initialTime = if (initial == END_OF_DAY_TIME) LocalTime(0, 0) else LocalTime.parse(initial)
+    val hours = rememberNumberWheelState(0..23, initialTime.hour, cyclic = true)
+    val minutes = rememberNumberWheelState(0..59, initialTime.minute, cyclic = true)
+    var endOfDay by rememberSaveable { mutableStateOf(initial == END_OF_DAY_TIME) }
+    var keyboard by rememberSaveable { mutableStateOf(false) }
+    var input by rememberSaveable { mutableStateOf(initialTime.toString()) }
+    val moving = !endOfDay && !keyboard && (hours.moving || minutes.moving)
+    val dial = dialTime(parseClockInput(input) ?: initialTime, hours.value, minutes.value).toString()
+    val value = when {
+        endOfDay -> END_OF_DAY_TIME
+        keyboard -> parseTimeInput(input, allowEndOfDay)
+        else -> dial
+    }
+    val error = if (moving) null else value?.let(errorFor)
+    val ready = !moving && value != null && error == null
+    SideEffect {
+        if (adding) picker.changed(value != initial || moving)
+        else picker.liveEdit(ready && value == initial, invalid = value == null || error != null)
+    }
+    LaunchedEffect(value, ready, picker.expanded) {
+        if (picker.expanded && !adding && ready && value != initial) onSelect(value)
+    }
+    fun finish() {
+        if (!picker.expanded || !ready) return
+        if (adding || value != initial) onSelect(value)
+        picker.close()
+    }
+    fun switchMode() {
+        if (keyboard) {
+            if (value == null) return
+            endOfDay = value == END_OF_DAY_TIME
+            if (!endOfDay) {
+                val parsed = LocalTime.parse(value)
+                hours.jumpTo(parsed.hour)
+                minutes.jumpTo(parsed.minute)
+            }
+        } else {
+            input = dial
+        }
+        keyboard = !keyboard
+    }
+    if (picker.sheet || adding) Text("$label  ${value ?: initial}", style = MaterialTheme.typography.titleMedium)
+    FieldVisibility(!endOfDay) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                InputMode(keyboard) { typing ->
+                    if (typing) {
+                        PickerInput(input, { input = it }, "输入时间", "HH:mm 或 HH:mm:ss",
+                            "请输入有效的时间，例如 09:30".takeIf { value == null }, ::finish)
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NumberWheel("小时", hours, Modifier.weight(1f), label = ::clockDigits)
+                            NumberWheel("分钟", minutes, Modifier.weight(1f), label = ::clockDigits)
                         }
                     }
                 }
-                IconButton(onClick = ::switchMode, enabled = !endOfDay && !moving && value != null) {
-                    Icon(painterResource(if (keyboard) R.drawable.ic_wheel else R.drawable.ic_keyboard),
-                        stringResource(if (keyboard) R.string.use_wheel else R.string.use_keyboard))
-                }
+            }
+            IconButton(onClick = ::switchMode, enabled = !endOfDay && !moving && value != null) {
+                Icon(painterResource(if (keyboard) R.drawable.ic_wheel else R.drawable.ic_keyboard),
+                    stringResource(if (keyboard) R.string.use_wheel else R.string.use_keyboard))
             }
         }
-        if (allowEndOfDay) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                FilterChip(
-                    selected = value == END_OF_DAY_TIME,
-                    enabled = !moving,
-                    onClick = {
-                        if (keyboard && input.trim() == END_OF_DAY_TIME) input = dial
-                        else endOfDay = !endOfDay
-                    },
-                    label = { Text("当天结束（24:00）") },
-                )
-            }
-        }
-        EditorError(error)
-        if (adding) TextButton(onClick = ::finish, enabled = ready) { Text("添加") }
     }
+    if (allowEndOfDay) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            FilterChip(
+                selected = value == END_OF_DAY_TIME,
+                enabled = !moving,
+                onClick = {
+                    if (keyboard && input.trim() == END_OF_DAY_TIME) input = dial
+                    else endOfDay = !endOfDay
+                },
+                label = { Text("当天结束（24:00）") },
+            )
+        }
+    }
+    EditorError(error)
+    if (adding) TextButton(onClick = ::finish, enabled = ready) { Text("添加") }
 }
 
 internal fun parseTimeInput(text: String, allowEndOfDay: Boolean): String? =

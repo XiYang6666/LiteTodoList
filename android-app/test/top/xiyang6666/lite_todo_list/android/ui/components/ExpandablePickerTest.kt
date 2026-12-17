@@ -8,6 +8,22 @@ import kotlin.test.assertTrue
 
 class ExpandablePickerTest {
     @Test
+    fun pairedTimesKeepApplyEnabledAndProtectInvalidInput() {
+        val group = PickerGroup()
+        val start = PickerHandle(group, "start", false) {}
+        val end = PickerHandle(group, "end", false) {}
+        start.toggle()
+        start.liveEdit(true, false)
+        end.toggle(start)
+        assertTrue(group.liveValueReady)
+        assertTrue(end.expanded)
+        end.liveEdit(false, true)
+        start.toggle(end)
+        assertEquals("start", group.pending)
+        assertTrue(end.expanded)
+    }
+
+    @Test
     fun keyboardFramesScrollOnlyTheCoveredPartOfThePicker() {
         var top = 500f
         assertEquals(0f, pickerScrollDelta(900, 800, top, 280))
