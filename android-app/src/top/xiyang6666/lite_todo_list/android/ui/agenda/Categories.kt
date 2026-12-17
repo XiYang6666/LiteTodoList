@@ -35,11 +35,11 @@ internal fun Category.tint(background: Boolean = false): Color {
 }
 
 @Composable
-internal fun CategoryLabel(id: Uuid?) {
+internal fun CategoryLabel(id: Uuid?, maxLines: Int = 1) {
     val category = LocalCategories.current[id] ?: return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Dot(category.tint())
-        Text(category.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(category.name, style = MaterialTheme.typography.labelMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -18,6 +18,7 @@ import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventOccurrence
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateSource
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.model.occurrences
 import top.xiyang6666.lite_todo_list.core.model.orderedCategoryIds
@@ -62,6 +63,7 @@ data class CalendarTodo(
     val description: String = "",
     val deadlineAtEndOfDay: Boolean = false,
     val categoryId: Uuid? = null,
+    val immediateSource: TodoTemplateSource? = null,
 )
 
 /** Projects one account's current protocol records into a device calendar snapshot. */
@@ -205,4 +207,4 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
 }
 
 private fun Todo.snapshot(id: String): CalendarTodo =
-    CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay, categoryId)
+    CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay, categoryId, immediateSource)

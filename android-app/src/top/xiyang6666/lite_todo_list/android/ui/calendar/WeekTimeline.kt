@@ -279,7 +279,7 @@ internal fun WeekTimeline(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (event in expandedDay.allDay) {
-                    EventRow(event, agenda, noteLines = 2, onOpen = {
+                    EventRow(event, agenda, onOpen = {
                         allDayDate = null
                         openEvent(event.eventId.toString())
                     })
@@ -308,7 +308,7 @@ private fun NoteIcon() {
 }
 
 internal fun weekNoteLines(available: Float, lineHeight: Float): Int =
-    (available / lineHeight).toInt().coerceIn(0, 3)
+    (available / lineHeight).toInt().coerceAtLeast(0)
 
 private val timeLabelHeight = 26.dp
 
@@ -404,16 +404,16 @@ private fun WeekDayColumn(
                     val splitTime = compact && blockHeight >= 65.dp
                     val timeLines = if (splitTime) 2 else if (blockHeight >= 42.dp) 1 else 0
                     val typography = MaterialTheme.typography
-                    val lines = with(LocalDensity.current) {
+                    val showNoteIcon = laneWidth >= 64.dp && with(LocalDensity.current) {
                         val remaining = blockHeight.toPx() - typography.labelMedium.lineHeight.toPx() * titleLines
                         val line = typography.labelSmall.lineHeight.toPx()
-                        weekNoteLines(remaining - timeLines * line, line)
+                        weekNoteLines(remaining - timeLines * line, line) == 0
                     }
                     val hasNote = event.description.isNotBlank()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(displayedTitle, Modifier.weight(1f), style = typography.labelMedium,
                             maxLines = titleLines, overflow = TextOverflow.Ellipsis)
-                        if (hasNote && lines == 0 && laneWidth >= 64.dp) NoteIcon()
+                        if (hasNote && showNoteIcon) NoteIcon()
                     }
                     if (timeLines > 0) {
                         Text(when {
@@ -423,8 +423,13 @@ private fun WeekDayColumn(
                         }, style = MaterialTheme.typography.labelSmall, maxLines = if (splitTime) 2 else 1,
                             overflow = TextOverflow.Ellipsis)
                     }
-                    if (hasNote && lines > 0) Text(event.description.trim(), maxLines = lines,
-                        overflow = TextOverflow.Ellipsis, style = typography.labelSmall, color = colors.onSurfaceVariant)
+                    if (hasNote) BoxWithConstraints {
+                        // Use the actual space left when a two-line title fits on one line.
+                        val lineHeight = with(LocalDensity.current) { typography.labelSmall.lineHeight.toPx() }
+                        val lines = weekNoteLines(constraints.maxHeight.toFloat(), lineHeight)
+                        if (lines > 0) Text(event.description.trim(), maxLines = lines,
+                            overflow = TextOverflow.Ellipsis, style = typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
                 }
             }
         }

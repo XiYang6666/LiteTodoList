@@ -78,12 +78,15 @@ internal class AgendaNavigationState(targetPage: Int, settledPage: Int) {
     val canSwipe = settledPage != Page.CALENDAR.ordinal
 }
 
-private enum class TodoFilter(val label: String, val status: TodoStatus? = null) {
-    ALL("全部"),
+internal enum class TodoFilter(val label: String, val status: TodoStatus? = null) {
     INCOMPLETE(TodoStatus.INCOMPLETE),
-    COMPLETED(TodoStatus.COMPLETED);
+    COMPLETED(TodoStatus.COMPLETED),
+    CANCELLED(TodoStatus.SKIPPED),
+    ALL("全部");
 
     constructor(status: TodoStatus) : this(status.label(), status)
+
+    fun applyTo(todos: List<CalendarTodo>) = if (status == null) todos else todos.filter { it.status == status }
 }
 
 private class CategoryFilter(val ids: Set<Uuid?>, val toggle: (Uuid?) -> Unit)
@@ -238,6 +241,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
     var todoView by rememberSaveable { mutableStateOf<TodoView?>(null) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var returnTodoId by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun open(name: String, id: String? = null) {
         editingId = id
@@ -250,7 +254,11 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             actions.clearMessage()
         }
     }
-    val close = { dialog = null }
+    val close = {
+        val parent = returnTodoId
+        returnTodoId = null
+        if (parent == null) dialog = null else open("todoDetail", parent)
+    }
     val closeMissing = {
         close()
         scope.launch { snackbar.showSnackbar("记录已不存在") }
@@ -370,11 +378,17 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             else DetailDialog(todo.title, close, actions = {
                 TodoMenu(todo, agenda, actions, ::open)
             }) {
-                CategoryLabel(todo.categoryId)
-                Text(todo.statusLabel(agenda) ?: todo.status.label())
-                Text("截止 ${todo.deadlineLabel(agenda)}")
-                todo.publishAt?.let { Text("发布 ${it.label(agenda)}") }
-                if (todo.description.isNotBlank()) Text(todo.description)
+                Text(listOfNotNull(todo.status.label(), todo.statusLabel(agenda)).distinct().joinToString(" · "),
+                    color = if (todo.isOverdueAt(agenda.now)) MaterialTheme.colorScheme.error else LocalContentColor.current)
+                CategoryLabel(todo.categoryId, maxLines = Int.MAX_VALUE)
+                todo.publishAt?.let { Text("发布时间  ${it.label(agenda)}") }
+                Text("截止时间  ${todo.deadlineLabel(agenda)}")
+                HorizontalDivider()
+                TodoSourceDetails(todo, agenda) { templateId ->
+                    returnTodoId = todo.id
+                    open("templateDetail", templateId.toString())
+                }
+                NoteDetails(todo.description)
             }
         }
         "eventDetail" -> if (agenda != null) {
@@ -382,12 +396,10 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             if (entry == null) MissingDetail(closeMissing)
             else DetailDialog(entry.item.title, close, actions = { EventMenu(entry.meta.id.toString(), ::open) }) {
                 CategoryLabel(entry.item.categoryId)
-                if (entry.item.description.isNotBlank()) {
-                    androidx.compose.foundation.text.selection.SelectionContainer { Text(entry.item.description) }
-                }
                 entry.item.zoneId?.let { Text("时区 $it") }
                 entry.item.rules.forEach { EventRuleSummary(it, agenda.resolver, showConditions = true) }
                 PatchList(agenda.resolver.resolve(entry.item))
+                NoteDetails(entry.item.description)
             }
         }
         "templateHistory" -> if (agenda != null) {
@@ -409,6 +421,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                     CategoryLabel(template.categoryId)
                     Text(stringResource(if (active) R.string.active else R.string.inactive))
                     TemplateRules(template, agenda.resolver, useSnapshot = !active)
+                    NoteDetails(template.description)
                 }
             }
         }
@@ -490,7 +503,7 @@ private fun AgendaList(
         if (categoryFilter != null) item {
             if (destination == Page.TODOS) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (option in listOf(TodoFilter.INCOMPLETE, TodoFilter.COMPLETED, TodoFilter.ALL)) {
+                    for (option in TodoFilter.entries) {
                         FilterChip(todoFilter == option, { selectFilter(option) }, label = { Text(option.label) })
                     }
                 }
@@ -517,8 +530,8 @@ private fun AgendaList(
             TodoView.TRASH -> trashPage(agenda, actions)
             TodoView.OVERDUE -> todoEntries(agenda.overdueTodos, agenda, actions, open, "暂无逾期待办")
             null -> when (destination) {
-                Page.HOME -> homePage(agenda, filters, actions::setTodoStatus, open, showOverdue)
-                Page.TODOS -> todosPage(filtered, todoFilter, actions, open)
+                Page.HOME -> homePage(agenda, filters, actions, open, showOverdue)
+                Page.TODOS -> todosPage(filtered, todoFilter, agenda.todos.isEmpty(), actions, open)
                 Page.TEMPLATES -> templatesPage(filtered, templateFilter, agenda.templates.isEmpty(), actions, open)
                 Page.EVENTS -> eventsPage(filtered, eventFilter, open)
                 Page.CALENDAR -> Unit
@@ -532,14 +545,14 @@ private fun HomeRange.label(): String = dates?.shortLabel() ?: option.label
 private fun LazyListScope.homePage(
     agenda: Agenda,
     filters: HomeFilters,
-    onStatusChange: (CalendarTodo, TodoStatus) -> Unit,
+    actions: AgendaViewModel,
     open: (String, String?) -> Unit,
     showOverdue: () -> Unit,
 ) {
     item { Text(agenda.today.shortLabel() + " · " + weekdays[agenda.today.dayOfWeek.ordinal],
         modifier = Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.headlineSmall) }
     if (agenda.overdueTodos.isNotEmpty()) {
-        homeTodoEntries("overdue", agenda.overdueTodos.take(3), agenda, onStatusChange, open, highlight = true, header = {
+        todoEntries(agenda.overdueTodos.take(3), agenda, actions, open, headerKey = "overdue", highlight = true, header = {
             SectionHeader("逾期待办", if (agenda.overdueTodos.size > 3) "查看全部逾期待办" else null, showOverdue)
         })
     }
@@ -547,7 +560,7 @@ private fun LazyListScope.homePage(
         item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine("今天没有待办或事件") } }
     } else {
         if (agenda.todayTodos.isNotEmpty()) {
-            homeTodoEntries("today", agenda.todayTodos, agenda, onStatusChange, open, header = { SectionHeader("今日待办") })
+            todoEntries(agenda.todayTodos, agenda, actions, open, headerKey = "today", header = { SectionHeader("今日待办") })
         }
         if (agenda.todayEvents.isNotEmpty()) {
             groupedAgendaRows(agenda.todayEvents, { it.rowKey() }, headerKey = "todayEvents", header = { SectionHeader("今日事件") }) {
@@ -566,7 +579,7 @@ private fun LazyListScope.homePage(
             EmptyLine("所选范围内没有后续待办")
         }
     } else {
-        homeTodoEntries("upcoming", agenda.upcomingTodos, agenda, onStatusChange, open, header = todoRangeHeader)
+        todoEntries(agenda.upcomingTodos, agenda, actions, open, headerKey = "upcoming", header = todoRangeHeader)
     }
     val eventRangeHeader: @Composable () -> Unit = {
         SectionHeader(stringResource(R.string.event_range), filters.events.label()) { open("eventRange", null) }
@@ -584,27 +597,16 @@ private fun LazyListScope.homePage(
     }
 }
 
-private fun LazyListScope.homeTodoEntries(
-    headerKey: String,
-    todos: List<CalendarTodo>,
-    agenda: Agenda,
-    onStatusChange: (CalendarTodo, TodoStatus) -> Unit,
-    open: (String, String?) -> Unit,
-    highlight: Boolean = false,
-    header: @Composable () -> Unit,
-) = groupedAgendaRows(todos, { it.id }, header, highlight, headerKey) {
-    TodoRow(it, agenda, onStatusChange, onOpen = { open("todoDetail", it.id) })
-}
-
 private fun LazyListScope.todosPage(
     agenda: Agenda,
     filter: TodoFilter,
+    empty: Boolean,
     actions: AgendaViewModel,
     open: (String, String?) -> Unit,
 ) {
-    val visible = filter.status?.let { status -> agenda.todos.filter { it.status == status } } ?: agenda.todos
+    val visible = filter.applyTo(agenda.todos)
     if (visible.isEmpty() || filter != TodoFilter.INCOMPLETE) {
-        todoEntries(visible, agenda, actions, open)
+        todoEntries(visible, agenda, actions, open, if (empty) "暂无待办" else "没有符合筛选条件的待办")
     } else {
         fun group(titleId: Int, entries: List<CalendarTodo>, highlight: Boolean = false) {
             if (entries.isEmpty()) return
@@ -659,7 +661,10 @@ private fun LazyListScope.templatesPage(agenda: Agenda, filter: TemplateFilter, 
             modifier = Modifier.clickable { open("templateDetail", id.toString()) },
             supportingContent = {
                 val status = stringResource(if (active) R.string.active else R.string.inactive)
-                Text("$status · ${template.rules.size} 条发布规则")
+                Column {
+                    Text("$status · ${template.rules.size} 条发布规则")
+                    NotePreview(template.description)
+                }
             },
             trailingContent = { TemplateMenu(id, entry.item, actions, open) },
         ) { Column { Text(template.title); CategoryLabel(template.categoryId) } }
@@ -677,7 +682,8 @@ internal fun editorRequest(dialog: String?, sourceId: String?): EditorRequest? {
 
 internal fun Agenda.recordFor(dialog: String?, id: String?): RecordValue? = when (dialog) {
     "todo", "deleteTodo" -> todos.firstOrNull { it.id == id }?.let {
-        RecordValue.Todo(Todo(it.title, it.description, it.deadline, it.status, it.publishAt, it.categoryId, it.deadlineAtEndOfDay))
+        RecordValue.Todo(Todo(it.title, it.description, it.deadline, it.status, it.publishAt, it.categoryId,
+            it.deadlineAtEndOfDay, it.immediateSource))
     }
     "event", "deleteEvent" -> eventDefinitions.firstOrNull { it.meta.id.toString() == id }?.let { RecordValue.Event(it.item) }
     else -> templates.firstOrNull { it.meta.id.toString() == id }?.let { RecordValue.TodoTemplateHistory(it.item) }
@@ -686,19 +692,24 @@ internal fun Agenda.recordFor(dialog: String?, id: String?): RecordValue? = when
 @Composable
 private fun TodoMenu(todo: CalendarTodo, agenda: Agenda, actions: AgendaViewModel, open: (String, String?) -> Unit) {
     MoreMenu { close ->
-        val standalone = '/' !in todo.id
+        val standalone = !todo.isTemplateOccurrence
         if (standalone) {
             MenuAction(stringResource(R.string.action_edit), close, icon = R.drawable.ic_edit) { open("todo", todo.id) }
         }
-        MenuAction("复制", close, icon = R.drawable.ic_content_copy) { open("copy:todo", todo.id) }
+        MenuAction(if (standalone) "复制" else "复制为独立待办", close, icon = R.drawable.ic_content_copy) { open("copy:todo", todo.id) }
+        if (todo.isPublishedAt(agenda.now)) {
+            when (todo.status) {
+                TodoStatus.INCOMPLETE -> MenuAction(if (standalone) "取消待办" else "取消本次待办", close, icon = R.drawable.ic_skip) {
+                    actions.setTodoStatus(todo, TodoStatus.SKIPPED)
+                }
+                TodoStatus.SKIPPED -> MenuAction("恢复为未完成", close, icon = R.drawable.ic_undo) {
+                    actions.setTodoStatus(todo, TodoStatus.INCOMPLETE)
+                }
+                TodoStatus.COMPLETED -> Unit
+            }
+        }
         if (standalone) {
             MenuAction(stringResource(R.string.action_delete), close, destructive = true, icon = R.drawable.ic_delete_outline) { open("deleteTodo", todo.id) }
-        } else if (todo.isPublishedAt(agenda.now) && todo.status != TodoStatus.COMPLETED) {
-            if (todo.status == TodoStatus.INCOMPLETE) {
-                MenuAction("跳过本次待办", close, icon = R.drawable.ic_skip) { actions.setTodoStatus(todo, TodoStatus.SKIPPED) }
-            } else {
-                MenuAction("取消跳过", close, icon = R.drawable.ic_undo) { actions.setTodoStatus(todo, TodoStatus.INCOMPLETE) }
-            }
         }
     }
 }
@@ -713,7 +724,7 @@ private fun TemplateMenu(
 ) {
     MoreMenu { close ->
         if (history.current != null) {
-            MenuAction("立即发布一条", close, icon = R.drawable.ic_publish_now) {
+            MenuAction("立即发布独立待办", close, icon = R.drawable.ic_publish_now) {
                 closeDetail()
                 actions.publishTemplateNow(id, history)
             }
@@ -816,14 +827,22 @@ internal fun EmptyLine(text: String) {
 }
 
 @Composable
-internal fun EventNote(description: String, lines: Int = 2) {
-    if (description.isNotBlank()) Text(description.trim(), maxLines = lines,
+private fun NoteDetails(description: String) {
+    if (description.isBlank()) return
+    HorizontalDivider()
+    Text("备注", style = MaterialTheme.typography.labelLarge)
+    androidx.compose.foundation.text.selection.SelectionContainer { Text(description) }
+}
+
+@Composable
+internal fun NotePreview(description: String) {
+    if (description.isNotBlank()) Text(description.trim(), maxLines = 2,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-internal fun EventRow(event: CalendarEvent, agenda: Agenda, withDate: Boolean = false, noteLines: Int = 1, onOpen: (() -> Unit)? = null) {
+internal fun EventRow(event: CalendarEvent, agenda: Agenda, withDate: Boolean = false, onOpen: (() -> Unit)? = null) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = if (onOpen == null) Modifier else Modifier.clickable(onClick = onOpen),
@@ -831,7 +850,7 @@ internal fun EventRow(event: CalendarEvent, agenda: Agenda, withDate: Boolean = 
             Column {
                 CategoryLabel(event.categoryId)
                 Text(event.timeLabel(agenda.zone, withDate))
-                EventNote(event.description, noteLines)
+                NotePreview(event.description)
             }
         },
     ) { Text(event.title) }
@@ -843,12 +862,12 @@ private fun TodoRow(
     agenda: Agenda,
     onStatusChange: (CalendarTodo, TodoStatus) -> Unit,
     onOpen: () -> Unit,
-    controls: (@Composable () -> Unit)? = null,
+    controls: @Composable () -> Unit,
 ) {
     val completed = todo.status == TodoStatus.COMPLETED
     val published = todo.isPublishedAt(agenda.now)
     val overdue = todo.isOverdueAt(agenda.now)
-    val deadline = todo.deadlineLabel(agenda)
+    val deadline = todo.deadlineLabel(agenda, compact = true)
     val status = todo.statusLabel(agenda)
     Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -861,17 +880,26 @@ private fun TodoRow(
                 if (completed) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
                 animationSpec = tween(FADE_MS),
             )
-            Text(todo.title, style = MaterialTheme.typography.bodyLarge, color = titleColor, textDecoration = if (completed) TextDecoration.LineThrough else null)
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
-                ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
-                    CategoryLabel(todo.categoryId)
-                    Text("截止 $deadline", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (status != null) Text(status, style = MaterialTheme.typography.labelMedium,
-                        color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(todo.title, style = MaterialTheme.typography.bodyLarge, color = titleColor,
+                textDecoration = if (completed) TextDecoration.LineThrough else null)
+            CategoryLabel(todo.categoryId, maxLines = Int.MAX_VALUE)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val icon = when {
+                        todo.isTemplateOccurrence -> R.drawable.ic_repeat
+                        todo.immediateSource != null -> R.drawable.ic_publish_now
+                        else -> null
+                    }
+                    if (icon != null) Icon(painterResource(icon), todo.sourceLabel(), Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
+                    Text(deadline, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (status != null) Text(status, style = MaterialTheme.typography.bodyMedium,
+                    color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            NotePreview(todo.description)
         }
-        if (controls != null) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { controls() }
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { controls() }
     }
 }
 
@@ -879,12 +907,27 @@ private fun TodoRow(
 private fun CalendarTodo.statusLabel(agenda: Agenda): String? = when {
     !isPublishedAt(agenda.now) -> stringResource(R.string.unpublished)
     status == TodoStatus.SKIPPED -> status.label()
-    isOverdueAt(agenda.now) -> stringResource(R.string.overdue)
-    else -> null
+    else -> deadlineHint(agenda)
 }
 
-private fun CalendarTodo.deadlineLabel(agenda: Agenda): String =
-    if (endsDisplayDay(agenda.zone)) "${deadlineDate(agenda.zone).shortLabel()} 当天结束" else deadline.label(agenda)
+internal fun CalendarTodo.deadlineHint(agenda: Agenda): String? {
+    if (status != TodoStatus.INCOMPLETE || !isPublishedAt(agenda.now)) return null
+    val days = deadlineDate(agenda.zone).toEpochDays() - agenda.today.toEpochDays()
+    return when {
+        days < 0 -> "已逾期 ${-days} 天"
+        isOverdueAt(agenda.now) -> "已逾期"
+        days == 0L -> "今天截止"
+        days == 1L -> "明天截止"
+        else -> "还剩 $days 天"
+    }
+}
+
+internal fun CalendarTodo.deadlineLabel(agenda: Agenda, compact: Boolean = false): String {
+    val date = deadlineDate(agenda.zone)
+    val day = if (compact && date.year == agenda.today.year) "${date.month.ordinal + 1}月${date.day}日" else date.shortLabel()
+    val time = if (endsDisplayDay(agenda.zone)) "当天结束" else deadline.toLocalDateTime(agenda.zone).time.shortLabel(compact).substringBefore('.')
+    return "$day $time"
+}
 
 @Composable
 private fun ConfirmDialog(title: String, message: String, label: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
@@ -905,10 +948,10 @@ internal fun AgendaUiState.syncStatus(): String? {
 internal fun TodoStatus.label(): String = when (this) {
     TodoStatus.INCOMPLETE -> "未完成"
     TodoStatus.COMPLETED -> "已完成"
-    TodoStatus.SKIPPED -> "已跳过"
+    TodoStatus.SKIPPED -> "已取消"
 }
 
 private fun Instant.label(agenda: Agenda, minutePrecision: Boolean = false): String {
     val local = toLocalDateTime(agenda.zone)
-    return "${local.date.shortLabel()} ${local.time.shortLabel(minutePrecision)}"
+    return "${local.date.shortLabel()} ${local.time.shortLabel(minutePrecision).substringBefore('.')}"
 }

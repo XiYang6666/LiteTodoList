@@ -27,6 +27,8 @@ private fun RecordValue?.fields(): Map<String, Any?> = buildMap {
         put("发布时间", todo.publishAt)
         put("截止时间", todo.deadline)
         put("按当天结束计算", todo.deadlineAtEndOfDay)
+        put("来源模板", todo.immediateSource?.titleAtPublication)
+        put("来源模板 ID", todo.immediateSource?.templateId)
         put("分类", todo.categoryId)
         put("状态", todo.status)
     }

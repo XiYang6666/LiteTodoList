@@ -5,6 +5,7 @@ import top.xiyang6666.lite_todo_list.core.sync.ConflictResolution
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoStatus
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateSource
 import top.xiyang6666.lite_todo_list.core.sync.ClientState
 import top.xiyang6666.lite_todo_list.core.storage.JsonStateStore
 import top.xiyang6666.lite_todo_list.core.storage.MemoryStateStore
@@ -33,7 +34,8 @@ class TodoDeletionSyncTest {
     fun createThenDeleteUploadsNothingAndCanBeRestoredAfterRestart() {
         val disk = LocalClient()
         val client = disk.open()
-        val id = client.saveTodo(todo)
+        val source = TodoTemplateSource(Uuid.random(), "周报")
+        val id = client.saveTodo(todo.copy(immediateSource = source))
         client.setTodoStatus(id, TodoStatus.COMPLETED)
         client.delete(id)
         client.delete(id)
@@ -48,6 +50,7 @@ class TodoDeletionSyncTest {
         val deleted = restarted.deletedTodos.single()
         assertEquals(id, deleted.id)
         assertEquals(TodoStatus.COMPLETED, deleted.todo.status)
+        assertEquals(source, deleted.todo.immediateSource)
         restarted.restoreTodo(id)
         restarted.restoreTodo(id)
         restarted.synchronize(workspaceId, transport)
@@ -56,6 +59,9 @@ class TodoDeletionSyncTest {
         assertEquals(1L, snapshot.cursor)
         assertEquals(id, snapshot.records.single().id)
         assertEquals(RecordValue.Todo(deleted.todo), snapshot.records.single().value)
+        val other = LiteTodoListCore()
+        other.synchronize(workspaceId, transport)
+        assertEquals(source, other.todoList.single().item.immediateSource)
         assertTrue(disk.open().deletedTodos.isEmpty())
     }
 

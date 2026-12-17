@@ -5,6 +5,9 @@ import kotlin.uuid.Uuid
 import kotlin.time.Instant
 
 @Serializable
+data class TodoTemplateSource(val templateId: Uuid, val titleAtPublication: String)
+
+@Serializable
 data class Todo(
     val title: String,
     val description: String,
@@ -13,6 +16,7 @@ data class Todo(
     val publishAt: Instant? = null,
     val categoryId: Uuid? = null,
     val deadlineAtEndOfDay: Boolean = false,
+    val immediateSource: TodoTemplateSource? = null,
 ) {
     init {
         require(publishAt == null || publishAt < deadline) { "Publication must precede the deadline" }

@@ -197,7 +197,7 @@ internal fun CalendarTodo.isOverdueAt(now: Instant): Boolean =
     status == TodoStatus.INCOMPLETE && isPublishedAt(now) && deadline <= now
 
 internal fun Todo.asCalendarTodo(id: String): CalendarTodo =
-    CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay, categoryId)
+    CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay, categoryId, immediateSource)
 
 internal fun CalendarTodo.isPublishedAt(now: Instant): Boolean = publishAt?.let { it <= now } ?: true
 
@@ -220,9 +220,11 @@ internal fun Agenda.publicationCounts(id: Uuid, history: TodoTemplateHistory): L
     return counts
 }
 
+internal val CalendarTodo.isTemplateOccurrence: Boolean get() = '/' in id
+
 internal fun LiteTodoListCore.setTodoStatus(todo: CalendarTodo, status: TodoStatus) {
     val id = Uuid.parse(todo.id.substringBefore('/'))
-    if ('/' in todo.id) setTodoStatus(TodoOccurrenceId(id, checkNotNull(todo.publishAt)), status)
+    if (todo.isTemplateOccurrence) setTodoStatus(TodoOccurrenceId(id, checkNotNull(todo.publishAt)), status)
     else setTodoStatus(id, status)
 }
 

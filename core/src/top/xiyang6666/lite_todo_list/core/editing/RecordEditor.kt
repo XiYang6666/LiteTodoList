@@ -35,8 +35,12 @@ internal fun ClientState.applyEdit(id: Uuid, current: RecordValue?, edit: Record
     require(category == null || visibleValue(category.toString()) is RecordValue.Category) { "分类已被删除，请重新选择" }
     return when (edit) {
         is RecordEdit.Task -> {
-            val status = (current as? RecordValue.Todo)?.todo?.status ?: TodoStatus.INCOMPLETE
-            save(id, RecordValue.Todo(edit.todo.copy(status = status)), clock)
+            val previous = (current as? RecordValue.Todo)?.todo
+            val todo = edit.todo.copy(
+                status = previous?.status ?: TodoStatus.INCOMPLETE,
+                immediateSource = if (previous == null) edit.todo.immediateSource else previous.immediateSource,
+            )
+            save(id, RecordValue.Todo(todo), clock)
         }
         is RecordEdit.Schedule -> saveSchedule(id, current, edit.event, clock)
         is RecordEdit.Template -> reviseTemplate(id, edit.template, clock)

@@ -115,6 +115,7 @@ internal fun TemplateHistoryDialog(
                                 in LocalCategories.current -> CategoryLabel(id)
                                 else -> Text("原分类已删除")
                             }
+                            if (template.description.isNotBlank()) Text(template.description)
                             TemplateRules(template, resolver, useSnapshot = true)
                         }
                     }
@@ -127,7 +128,6 @@ internal fun TemplateHistoryDialog(
 
 @Composable
 internal fun TemplateRules(template: TodoTemplate, resolver: SharedTimeResolver, useSnapshot: Boolean) {
-    if (template.description.isNotBlank()) Text(template.description)
     Text("时区 ${template.zoneId}")
     template.rules.forEachIndexed { index, rule ->
         val number = if (template.rules.size > 1) " ${index + 1}" else ""

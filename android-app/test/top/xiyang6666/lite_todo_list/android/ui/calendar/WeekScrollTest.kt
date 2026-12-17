@@ -16,7 +16,8 @@ class WeekScrollTest {
         assertEquals(0, weekNoteLines(-1f, 16f))
         assertEquals(0, weekNoteLines(15f, 16f))
         assertEquals(1, weekNoteLines(16f, 16f))
-        assertEquals(3, weekNoteLines(120f, 16f))
+        assertEquals(2, weekNoteLines(32f, 16f))
+        assertEquals(7, weekNoteLines(120f, 16f))
     }
 
     private class FrameClock : MonotonicFrameClock {

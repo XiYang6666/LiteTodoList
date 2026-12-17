@@ -274,7 +274,7 @@ private fun LazyListScope.agendaDay(
         }
     } else {
         groupedAgendaRows(events, { it.rowKey() }, header = { SectionHeader(heading) }) { event ->
-            EventRow(event, agenda, noteLines = 2, onOpen = { openEvent(event.eventId.toString()) })
+            EventRow(event, agenda, onOpen = { openEvent(event.eventId.toString()) })
         }
     }
 }

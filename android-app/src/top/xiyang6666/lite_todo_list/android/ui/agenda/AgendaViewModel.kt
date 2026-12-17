@@ -230,7 +230,7 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
     fun publishTemplateNow(id: Uuid, history: TodoTemplateHistory) = change("发布待办失败，请重试") {
         val message = try {
             when (val result = publishTodoNow(id, history)) {
-                is DeadlineResolution.Resolved -> "已发布一条待办"
+                is DeadlineResolution.Resolved -> "已从「${history.lastTemplate.title}」发布，可单独编辑或删除"
                 is DeadlineResolution.Failure -> "无法发布，${result.message()}"
             }
         } catch (error: IllegalArgumentException) {

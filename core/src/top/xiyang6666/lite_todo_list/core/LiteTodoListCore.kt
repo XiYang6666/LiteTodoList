@@ -171,7 +171,7 @@ class LiteTodoListCore(
 
     /** Creates an independent todo without consuming or changing scheduled publications. */
     fun publishTodoNow(id: Uuid, expected: TodoTemplateHistory): DeadlineResolution =
-        expected.publishNow(clock.now()) { todo ->
+        expected.publishNow(id, clock.now()) { todo ->
             val todoId = Uuid.random()
             store.update { state ->
                 state.checkTarget(id, RecordValue.TodoTemplateHistory(expected))

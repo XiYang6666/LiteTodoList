@@ -322,7 +322,8 @@ class EventEditorTest {
         val today = LocalDate(2026, 12, 10)
         val tomorrow = LocalDate(2026, 12, 11)
         val schedule = EventDaySchedule.TimeSlots(listOf(eventTimeSlot("15:30", "16:30")))
-        core.saveEvent(Event("跨日会议", "", listOf(EventRule.Once(today, schedule)), "UTC"))
+        val note = "确认议程\n讨论预算\n整理会议记录"
+        core.saveEvent(Event("跨日会议", note, listOf(EventRule.Once(today, schedule)), "UTC"))
         core.saveEvent(Event("明天的安排", "", listOf(EventRule.Once(tomorrow, EventDaySchedule.AllDay))))
         val state = core.agenda(HomeFilters(events = HomeRange(RangeOption.CUSTOM, tomorrow..tomorrow)),
             CalendarSelection(), Instant.parse("2026-12-10T12:00:00Z"), TimeZone.of("Asia/Shanghai"))
@@ -331,6 +332,8 @@ class EventEditorTest {
         val nextDay = core.agenda(HomeFilters(), CalendarSelection(),
             Instant.parse("2026-12-10T16:05:00Z"), state.zone)
         val ongoing = nextDay.todayEvents.single { it.start != null }
+        assertEquals(note, ongoing.description)
+        assertEquals(note, nextDay.eventDefinitions.single { it.meta.id == ongoing.eventId }.item.description)
         assertEquals(tomorrow, ongoing.date)
         for (withDate in listOf(false, true)) {
             assertEquals("2026年12月10日 · 23:30–2026年12月11日 00:30", ongoing.timeLabel(state.zone, withDate))

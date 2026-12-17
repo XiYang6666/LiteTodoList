@@ -8,6 +8,7 @@ import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplateRevision
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateSource
 import top.xiyang6666.lite_todo_list.core.record.*
 import top.xiyang6666.lite_todo_list.core.sync.*
 
@@ -32,9 +33,11 @@ internal fun ClientState.stopTemplate(id: Uuid, history: TodoTemplateHistory, cl
     if (history.current == null) this
     else stageRecord(id, RecordValue.TodoTemplateHistory(history.revise(null, clock.now())), clock)
 
-internal fun TodoTemplateHistory.publishNow(now: Instant, publish: (Todo) -> Unit): DeadlineResolution {
+internal fun TodoTemplateHistory.publishNow(id: Uuid, now: Instant, publish: (Todo) -> Unit): DeadlineResolution {
     val template = requireNotNull(current) { "待办模板已停用" }
     val due = template.deadlineAt(now)
-    if (due is DeadlineResolution.Resolved) publish(template.publishedTodo(now, due))
+    if (due is DeadlineResolution.Resolved) {
+        publish(template.publishedTodo(now, due).copy(immediateSource = TodoTemplateSource(id, template.title)))
+    }
     return due
 }

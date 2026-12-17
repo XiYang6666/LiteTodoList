@@ -35,6 +35,32 @@ import kotlin.time.Instant
 
 class AgendaTest {
     private val workspaceId = kotlin.uuid.Uuid.random()
+
+    @Test
+    fun immediateAndAutomaticPublicationsAtTheSameTimeRemainDistinct() {
+        val now = Instant.parse("2026-12-09T09:00:00Z")
+        val core = LiteTodoListCore(clock = object : Clock { override fun now() = now })
+        val day = LocalDate(2026, 12, 9)
+        val rule = TodoPublicationRule(day..day, Recurrence.Daily, setOf(LocalTime(9, 0)))
+        val note = "核对数据\n整理图表\n附上原始记录"
+        val id = core.createTodoTemplate("报告", note, listOf(rule), DeadlineRule.Elapsed(2.hours), TimeZone.UTC)
+        core.publishTodoNow(id, core.todoTemplateHistories.single().item)
+        fun todos() = core.agenda(HomeFilters(), CalendarSelection(), now, TimeZone.UTC).todos
+        val published = todos()
+        assertEquals(note, core.todoTemplateHistories.single().item.lastTemplate.description)
+        val automatic = published.single { it.isTemplateOccurrence }
+        val independent = published.single { !it.isTemplateOccurrence }
+        assertEquals(note, automatic.description)
+        assertEquals(note, independent.description)
+        assertEquals(automatic.publishAt, independent.publishAt)
+        assertEquals(core.todoList.single().meta.id.toString(), independent.id)
+        core.setTodoStatus(independent, TodoStatus.COMPLETED)
+        core.setTodoStatus(automatic, TodoStatus.SKIPPED)
+        val updated = todos()
+        assertEquals(TodoStatus.COMPLETED, updated.single { !it.isTemplateOccurrence }.status)
+        assertEquals(TodoStatus.SKIPPED, updated.single { it.isTemplateOccurrence }.status)
+    }
+
     @Test
     fun manualPublicationOutsideRuleDatesKeepsCategoryAndEndOfDay() {
         val now = Instant.parse("2026-12-09T15:55:00Z")

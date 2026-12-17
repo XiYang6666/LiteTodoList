@@ -9,8 +9,10 @@ import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.model.DeadlineResolution
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
+import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateSource
 import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -158,6 +160,9 @@ class DeadlineRuleTest {
         val entry = client.todoTemplateHistories.single()
         client.publishTodoNow(entry.meta.id, entry.item)
         assertEquals(publishAt + 2.hours, client.todoList.single().item.deadline)
+        val restored = Json.decodeFromString<Todo>(Json.encodeToString(client.todoList.single().item))
+        assertEquals(TodoTemplateSource(entry.meta.id, "报告"), restored.immediateSource)
+        assertEquals(null, client.publishedTodoOccurrences(range).single().todo.immediateSource)
         assertEquals(listOf(publishAt), client.publishedTodoOccurrences(range).map { it.id.publishAt })
         assertEquals(listOf(publishAt + 1.hours), client.scheduledTodoOccurrences(range).map { it.id.publishAt })
         assertEquals(entry, client.todoTemplateHistories.single())

@@ -34,6 +34,40 @@ class RecordCopyTest {
     }
 
     @Test
+    fun immediateSourceSurvivesEditingAndTemplateChangesButNotANewDraft() {
+        val rule = TodoPublicationRule(day..day, Recurrence.Daily, setOf(LocalTime(9, 0)))
+        val template = TodoTemplate("课程", "", listOf(rule), "UTC", DeadlineRule.Elapsed(2.hours))
+        val id = core.saveTodoTemplate(template)
+        core.publishTodoNow(id, core.todoTemplateHistories.single().item)
+        val entry = core.todoList.single()
+        val key = entry.meta.id.toString()
+        val original = agenda().recordFor("todo", key)
+        assertEquals(RecordValue.Todo(entry.item), original)
+        val draft = Todo("补课", "", now + 2.hours, TodoStatus.INCOMPLETE, now)
+        assertIs<EditResult.Saved>(core.saveEdited(entry.meta.id, original, RecordEdit.Task(draft)))
+        now += 1.hours
+        core.saveTodoTemplate(template.copy(title = "新课程"), id)
+        core.stopTodoTemplate(id)
+        val copy = duplicate("todo", key) { RecordEdit.Task(draft) }
+        val state = agenda()
+        val todos = state.todos.associateBy { it.id }
+        val edited = todos.getValue(key)
+        assertEquals("补课", edited.title)
+        assertEquals(TodoTemplateSource(id, "课程"), edited.immediateSource)
+        assertEquals("模板立即发布", edited.sourceLabel())
+        assertEquals("普通新建", todos.getValue(copy).sourceLabel())
+        assertNull(todos.getValue(copy).templateDetails(state))
+        val automatic = todos.values.single { '/' in it.id }
+        assertEquals("模板自动发布", automatic.sourceLabel())
+        val expected = TemplateDetails(id, "课程", "新课程", stopped = true)
+        for (todo in listOf(edited, automatic)) {
+            assertEquals(expected, todo.templateDetails(state))
+            assertEquals(expected.copy(currentTitle = null, stopped = false),
+                todo.templateDetails(state.copy(templates = emptyList())))
+        }
+    }
+
+    @Test
     fun completedTodoBecomesIndependentIncompleteTodo() {
         val todo = Todo("原待办", "说明", now + 2.hours, TodoStatus.COMPLETED, now)
         val id = core.saveTodo(todo)
