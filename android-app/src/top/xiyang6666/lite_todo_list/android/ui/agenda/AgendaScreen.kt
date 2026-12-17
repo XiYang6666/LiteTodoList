@@ -455,6 +455,7 @@ private fun AgendaList(
     showOverdue: () -> Unit,
     categoryFilter: CategoryFilter? = null,
 ) {
+    var templateFilter by rememberSaveable { mutableStateOf(TemplateFilter.ALL) }
     var eventFilter by rememberSaveable { mutableStateOf(EventFilter.OPEN) }
     if (destination == Page.EVENTS) {
         val boundary = agenda.scheduledEvents.asSequence().mapNotNull { it.timing.nextChange }.minOrNull()
@@ -498,6 +499,13 @@ private fun AgendaList(
                     }
                 }
             }
+            if (destination == Page.TEMPLATES) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (option in TemplateFilter.entries) {
+                        FilterChip(templateFilter == option, { templateFilter = option }, label = { Text(option.label) })
+                    }
+                }
+            }
             CategoryBar(actions, categoryFilter.ids, false, categoryFilter.toggle)
             Spacer(Modifier.height(8.dp))
         }
@@ -508,7 +516,7 @@ private fun AgendaList(
             null -> when (destination) {
                 Page.HOME -> homePage(agenda, filters, actions::setTodoStatus, open, showOverdue)
                 Page.TODOS -> todosPage(filtered, todoFilter, actions, open)
-                Page.TEMPLATES -> templatesPage(filtered, actions, open)
+                Page.TEMPLATES -> templatesPage(filtered, templateFilter, agenda.templates.isEmpty(), actions, open)
                 Page.EVENTS -> eventsPage(filtered, eventFilter, open)
                 Page.CALENDAR -> Unit
             }
@@ -636,9 +644,10 @@ private fun LazyListScope.todoEntries(
 }
 
 @Suppress("DestructuringDeclaration")
-private fun LazyListScope.templatesPage(agenda: Agenda, actions: AgendaViewModel, open: (String, String?) -> Unit) {
-    if (agenda.templates.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine("暂无待办模板") } }
-    groupedAgendaRows(agenda.templates, key = { it.meta.id.toString() }) { entry ->
+private fun LazyListScope.templatesPage(agenda: Agenda, filter: TemplateFilter, empty: Boolean, actions: AgendaViewModel, open: (String, String?) -> Unit) {
+    val templates = agenda.templates.filter { filter.matches(it.item.current != null) }
+    if (templates.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine(if (empty) "暂无待办模板" else "没有符合筛选条件的模板") } }
+    groupedAgendaRows(templates, key = { it.meta.id.toString() }) { entry ->
         val id = entry.meta.id
         val template = entry.item.lastTemplate
         val active = entry.item.current != null
@@ -831,24 +840,28 @@ private fun TodoRow(
     val overdue = todo.isOverdueAt(agenda.now)
     val deadline = todo.deadlineLabel(agenda)
     val status = todo.statusLabel(agenda)
-    ListItem(
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onOpen),
-        supportingContent = { Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            CategoryLabel(todo.categoryId)
-            Text("截止 $deadline", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (status != null) Text(status, style = MaterialTheme.typography.labelMedium,
-                color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-        } },
-        leadingContent = { Checkbox(checked = completed, enabled = published && todo.status != TodoStatus.SKIPPED,
-            onCheckedChange = { onStatusChange(todo, if (it) TodoStatus.COMPLETED else TodoStatus.INCOMPLETE) }) },
-        trailingContent = controls,
-    ) {
-        val titleColor by animateColorAsState(
-            if (completed) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
-            animationSpec = tween(FADE_MS),
-        )
-        Text(todo.title, color = titleColor, textDecoration = if (completed) TextDecoration.LineThrough else null)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Checkbox(checked = completed, enabled = published && todo.status != TodoStatus.SKIPPED,
+                onCheckedChange = { onStatusChange(todo, if (it) TodoStatus.COMPLETED else TodoStatus.INCOMPLETE) })
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val titleColor by animateColorAsState(
+                if (completed) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
+                animationSpec = tween(FADE_MS),
+            )
+            Text(todo.title, style = MaterialTheme.typography.bodyLarge, color = titleColor, textDecoration = if (completed) TextDecoration.LineThrough else null)
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                    CategoryLabel(todo.categoryId)
+                    Text("截止 $deadline", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (status != null) Text(status, style = MaterialTheme.typography.labelMedium,
+                        color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (controls != null) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { controls() }
     }
 }
 

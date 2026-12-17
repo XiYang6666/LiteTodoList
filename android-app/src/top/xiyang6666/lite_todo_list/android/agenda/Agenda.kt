@@ -237,3 +237,9 @@ internal fun Agenda.eventsOn(day: LocalDate): List<CalendarEvent> {
         else starts < end && ends > start
     }
 }
+
+internal enum class TemplateFilter(val label: String) {
+    ALL("全部"), ACTIVE("已启用"), INACTIVE("已停用");
+
+    fun matches(active: Boolean) = this == ALL || active == (this == ACTIVE)
+}
