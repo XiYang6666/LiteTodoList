@@ -26,6 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -198,7 +201,7 @@ internal fun WeekTimeline(
                                 .then(if (day.date == agenda.today) Modifier.background(todayTint) else Modifier)) {
                                 val visible = if (day.allDay.size <= slots) day.allDay.size else slots - 1
                                 for (event in day.allDay.take(visible)) {
-                                    AllDayTile(event.title, event.categoryId) { openEvent(event.eventId.toString()) }
+                                    AllDayTile(event.title, event.categoryId, event.description.isNotBlank()) { openEvent(event.eventId.toString()) }
                                 }
                                 if (day.allDay.size > slots) {
                                     val remaining = day.allDay.size - visible
@@ -276,7 +279,7 @@ internal fun WeekTimeline(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (event in expandedDay.allDay) {
-                    EventRow(event, agenda, onOpen = {
+                    EventRow(event, agenda, noteLines = 2, onOpen = {
                         allDayDate = null
                         openEvent(event.eventId.toString())
                     })
@@ -288,15 +291,24 @@ internal fun WeekTimeline(
 }
 
 @Composable
-private fun AllDayTile(title: String, categoryId: kotlin.uuid.Uuid? = null, open: () -> Unit) {
+private fun AllDayTile(title: String, categoryId: kotlin.uuid.Uuid? = null, hasNote: Boolean = false, open: () -> Unit) {
     Surface(onClick = open, modifier = Modifier.fillMaxWidth().height(36.dp).padding(2.dp),
         shape = MaterialTheme.shapes.small, color = LocalCategories.current[categoryId]?.tint(true) ?: MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSurface) {
-        Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
-            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (hasNote) NoteIcon()
         }
     }
 }
+
+@Composable
+private fun NoteIcon() {
+    Icon(painterResource(R.drawable.ic_note), "有备注", Modifier.size(14.dp))
+}
+
+internal fun weekNoteLines(available: Float, lineHeight: Float): Int =
+    (available / lineHeight).toInt().coerceIn(0, 3)
 
 private val timeLabelHeight = 26.dp
 
@@ -388,10 +400,22 @@ private fun WeekDayColumn(
                 border = if (before || after) BorderStroke(1.dp, colors.primary) else null,
             ) {
                 Column(Modifier.padding(horizontal = gap)) {
-                    Text(displayedTitle, style = MaterialTheme.typography.labelMedium,
-                        maxLines = if (compact && blockHeight >= 80.dp) 2 else 1, overflow = TextOverflow.Ellipsis)
-                    if (blockHeight >= 42.dp) {
-                        val splitTime = compact && blockHeight >= 65.dp
+                    val titleLines = if (compact && blockHeight >= 80.dp) 2 else 1
+                    val splitTime = compact && blockHeight >= 65.dp
+                    val timeLines = if (splitTime) 2 else if (blockHeight >= 42.dp) 1 else 0
+                    val typography = MaterialTheme.typography
+                    val lines = with(LocalDensity.current) {
+                        val remaining = blockHeight.toPx() - typography.labelMedium.lineHeight.toPx() * titleLines
+                        val line = typography.labelSmall.lineHeight.toPx()
+                        weekNoteLines(remaining - timeLines * line, line)
+                    }
+                    val hasNote = event.description.isNotBlank()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(displayedTitle, Modifier.weight(1f), style = typography.labelMedium,
+                            maxLines = titleLines, overflow = TextOverflow.Ellipsis)
+                        if (hasNote && lines == 0 && laneWidth >= 64.dp) NoteIcon()
+                    }
+                    if (timeLines > 0) {
                         Text(when {
                             splitTime -> "$start\n$end"
                             compact -> start
@@ -399,6 +423,8 @@ private fun WeekDayColumn(
                         }, style = MaterialTheme.typography.labelSmall, maxLines = if (splitTime) 2 else 1,
                             overflow = TextOverflow.Ellipsis)
                     }
+                    if (hasNote && lines > 0) Text(event.description.trim(), maxLines = lines,
+                        overflow = TextOverflow.Ellipsis, style = typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
         }

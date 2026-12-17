@@ -382,7 +382,9 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             if (entry == null) MissingDetail(closeMissing)
             else DetailDialog(entry.item.title, close, actions = { EventMenu(entry.meta.id.toString(), ::open) }) {
                 CategoryLabel(entry.item.categoryId)
-                if (entry.item.description.isNotBlank()) Text(entry.item.description)
+                if (entry.item.description.isNotBlank()) {
+                    androidx.compose.foundation.text.selection.SelectionContainer { Text(entry.item.description) }
+                }
                 entry.item.zoneId?.let { Text("时区 $it") }
                 entry.item.rules.forEach { EventRuleSummary(it, agenda.resolver, showConditions = true) }
                 PatchList(agenda.resolver.resolve(entry.item))
@@ -814,7 +816,14 @@ internal fun EmptyLine(text: String) {
 }
 
 @Composable
-internal fun EventRow(event: CalendarEvent, agenda: Agenda, withDate: Boolean = false, onOpen: (() -> Unit)? = null) {
+internal fun EventNote(description: String, lines: Int = 2) {
+    if (description.isNotBlank()) Text(description.trim(), maxLines = lines,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun EventRow(event: CalendarEvent, agenda: Agenda, withDate: Boolean = false, noteLines: Int = 1, onOpen: (() -> Unit)? = null) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = if (onOpen == null) Modifier else Modifier.clickable(onClick = onOpen),
@@ -822,7 +831,7 @@ internal fun EventRow(event: CalendarEvent, agenda: Agenda, withDate: Boolean = 
             Column {
                 CategoryLabel(event.categoryId)
                 Text(event.timeLabel(agenda.zone, withDate))
-                if (onOpen == null && event.description.isNotBlank()) Text(event.description)
+                EventNote(event.description, noteLines)
             }
         },
     ) { Text(event.title) }

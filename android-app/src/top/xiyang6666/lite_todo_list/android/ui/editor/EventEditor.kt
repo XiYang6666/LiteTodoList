@@ -29,6 +29,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.android.R
+import top.xiyang6666.lite_todo_list.android.ui.agenda.EventNote
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
 import top.xiyang6666.lite_todo_list.android.agenda.EventFilter
 import top.xiyang6666.lite_todo_list.android.agenda.EventStatus
@@ -99,12 +100,15 @@ internal fun LazyListScope.eventsPage(agenda: Agenda, filter: EventFilter, open:
             modifier = Modifier.clickable { open("eventDetail", id) },
             overlineContent = { Text("${status.label} · ${row.timing.summary(agenda)}", color = accent) },
             supportingContent = {
-                val rule = event.rules.singleOrNull()
-                Text(when {
-                    rule == null -> "共 ${event.rules.size} 条事件规则"
-                    agenda.resolver.resolve(rule) == null -> "共享时间不可用"
-                    else -> rule.heading(agenda.resolver) + " · " + rule.timeSummary(agenda.resolver)
-                }, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Column {
+                    val rule = event.rules.singleOrNull()
+                    Text(when {
+                        rule == null -> "共 ${event.rules.size} 条事件规则"
+                        agenda.resolver.resolve(rule) == null -> "共享时间不可用"
+                        else -> rule.heading(agenda.resolver) + " · " + rule.timeSummary(agenda.resolver)
+                    }, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    EventNote(event.description)
+                }
             },
             trailingContent = { EventMenu(id, open) },
         ) { Column { Text(event.title); CategoryLabel(event.categoryId) } }
