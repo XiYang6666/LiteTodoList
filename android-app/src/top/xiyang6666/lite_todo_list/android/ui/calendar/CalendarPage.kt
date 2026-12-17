@@ -4,9 +4,6 @@ import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.core.sync.CalendarEvent
 import top.xiyang6666.lite_todo_list.android.ui.agenda.agendaItemMotion
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import top.xiyang6666.lite_todo_list.android.ui.components.FADE_MS
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollable
@@ -34,8 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
@@ -50,9 +45,10 @@ import top.xiyang6666.lite_todo_list.android.ui.agenda.tint
 import top.xiyang6666.lite_todo_list.android.ui.agenda.SectionHeader
 import top.xiyang6666.lite_todo_list.android.ui.agenda.groupedAgendaRows
 import top.xiyang6666.lite_todo_list.android.ui.components.CalendarJumpForm
+import top.xiyang6666.lite_todo_list.android.ui.components.CalendarDayMarker
+import top.xiyang6666.lite_todo_list.android.ui.components.CalendarDaySurface
 import top.xiyang6666.lite_todo_list.android.ui.components.CalendarMonthGrid
 import top.xiyang6666.lite_todo_list.android.ui.components.MonthTiles
-import top.xiyang6666.lite_todo_list.android.ui.components.shortLabel
 import top.xiyang6666.lite_todo_list.android.ui.components.weekdays
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -300,26 +296,10 @@ private fun MonthDay(
     day: LocalDate, modifier: Modifier, selected: Boolean, today: Boolean, events: List<CalendarEvent>, select: (LocalDate) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = { select(day) },
-        modifier = modifier.heightIn(min = 48.dp).semantics {
-            contentDescription = day.shortLabel() + if (events.isNotEmpty()) "，有事件" else ""
-        },
-        shape = MaterialTheme.shapes.medium,
-        color = animateColorAsState(when {
-            selected -> colors.primaryContainer
-            today -> colors.secondaryContainer
-            else -> colors.surface
-        }, animationSpec = tween(FADE_MS)).value,
-    ) {
-        Column(Modifier.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(day.day.toString())
-            Row {
-                val categories = LocalCategories.current
-                for (category in events.map { categories[it.categoryId] }.distinct().take(3)) {
-                    Text("•", color = category?.tint() ?: colors.primary, style = MaterialTheme.typography.labelSmall)
-                }
-            }
+    CalendarDaySurface(day, modifier, selected, today, if (events.isNotEmpty()) "有事件" else null, select) {
+        val categories = LocalCategories.current
+        for (category in events.map { categories[it.categoryId] }.distinct().take(3)) {
+            CalendarDayMarker(category?.tint() ?: colors.primary)
         }
     }
 }

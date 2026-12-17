@@ -3,18 +3,18 @@ package top.xiyang6666.lite_todo_list.android.ui.components
 import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.FilterChip
@@ -22,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
@@ -37,8 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
@@ -48,6 +45,8 @@ import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
 import top.xiyang6666.lite_todo_list.android.calendar.MONTH_PAGE_COUNT
 import top.xiyang6666.lite_todo_list.android.calendar.monthAtPage
 import top.xiyang6666.lite_todo_list.android.calendar.monthPage
+
+internal val LocalPickerToday = compositionLocalOf<LocalDate?> { null }
 
 @Composable
 internal fun DateField(label: String, date: LocalDate, enabled: Boolean = true, onSelect: (LocalDate) -> Unit) {
@@ -106,15 +105,9 @@ internal fun DatePickerPanel(
             switchMode = { if (picker.expanded) switchMode() else open(true) })
     }
     PickerPanel(picker) {
-        var jump by rememberSaveable { mutableStateOf(false) }
-        val scope = rememberCoroutineScope()
-        val month = monthAtPage(pager.currentPage)
         // Sheets and boundary chips open externally, without going through the capsule.
         if (fieldEnabled == null) DisposableEffect(Unit) {
             onDispose { reset(typing = false) }
-        }
-        fun moveMonth(delta: Int) {
-            scope.launch { pager.animateScrollToPage((pager.targetPage + delta).coerceIn(0, pager.pageCount - 1)) }
         }
         fun choose(date: LocalDate) {
             if (!picker.expanded) return
@@ -136,40 +129,53 @@ internal fun DatePickerPanel(
                     "请输入有效的日期，例如 2026-02-28".takeIf { invalid }, ::submit)
                 PickerActions(picker, submit = ::submit)
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(enabled = pager.currentPage > 0, onClick = { moveMonth(-1) }) { Text("上月") }
-                    TextButton(
-                        onClick = { jump = true },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("${month.year}年${month.month.ordinal + 1}月") }
-                    TextButton(enabled = pager.currentPage < pager.pageCount - 1, onClick = { moveMonth(1) }) { Text("下月") }
-                }
-                val dayHeight = 48.dp
-                HorizontalPager(pager, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
-                    CalendarMonthGrid(monthAtPage(page), pickerRowHeight = dayHeight) { day, modifier ->
-                        val chosen = day == selected
-                        Surface(
-                            selected = chosen,
-                            onClick = { choose(day) },
-                            modifier = modifier.semantics { contentDescription = day.shortLabel() },
-                            shape = MaterialTheme.shapes.medium,
-                            color = animateColorAsState(
-                                if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                animationSpec = tween(FADE_MS),
-                            ).value,
-                        ) {
-                            Box(Modifier.fillMaxWidth().heightIn(min = dayHeight), contentAlignment = Alignment.Center) {
-                                Text(day.day.toString())
-                            }
-                        }
-                    }
+                PickerCalendar(pager, selected, LocalPickerToday.current, choose = ::choose)
+            }
+        }
+    }
+}
+
+internal enum class DayMark(val label: String) {
+    AVAILABLE("有事件"), CANCELLED("已全部取消"), CHANGED("有待确认的更改")
+}
+
+@Composable
+internal fun PickerCalendar(
+    pager: PagerState, selected: LocalDate, today: LocalDate?,
+    mark: (@Composable (LocalDate) -> DayMark?)? = null, choose: (LocalDate) -> Unit,
+) {
+    var jump by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val month = monthAtPage(pager.currentPage)
+    fun moveMonth(delta: Int) {
+        scope.launch { pager.animateScrollToPage((pager.targetPage + delta).coerceIn(0, pager.pageCount - 1)) }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(enabled = pager.currentPage > 0, onClick = { moveMonth(-1) }) { Text("上月") }
+        TextButton(onClick = { jump = true }, modifier = Modifier.weight(1f)) {
+            Text("${month.year}年${month.month.ordinal + 1}月")
+        }
+        if (today != null) TextButton(onClick = { pager.requestScrollToPage(today.monthPage) }) { Text("今天") }
+        TextButton(enabled = pager.currentPage < pager.pageCount - 1, onClick = { moveMonth(1) }) { Text("下月") }
+    }
+    val dayHeight = 48.dp
+    HorizontalPager(pager, Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) { page ->
+        CalendarMonthGrid(monthAtPage(page), pickerRowHeight = dayHeight.takeIf { mark == null }) { day, modifier ->
+            val chosen = day == selected
+            val isToday = day == today
+            val marker = mark?.invoke(day)
+            val colors = MaterialTheme.colorScheme
+            CalendarDaySurface(day, modifier, chosen, isToday, marker?.label, choose,
+                muted = !chosen && !isToday && mark != null && marker == null) {
+                if (marker != null) {
+                    CalendarDayMarker(if (marker == DayMark.CHANGED) colors.tertiary else colors.primary, marker)
                 }
             }
         }
-        if (jump) CalendarJumpForm(month, chooseMonth = true, close = { jump = false }) { year, monthNumber ->
-            pager.requestScrollToPage(LocalDate(year, monthNumber, 1).monthPage)
-            jump = false
-        }
+    }
+    if (jump) CalendarJumpForm(month, chooseMonth = true, close = { jump = false }) { year, number ->
+        pager.requestScrollToPage(LocalDate(year, number, 1).monthPage)
+        jump = false
     }
 }
 
@@ -185,7 +191,7 @@ internal fun TimeField(
     onSelect: (String) -> Unit,
 ) {
     val picker = rememberPicker()
-    PickerButton(label, time, picker, enabled = enabled)
+    PickerButton(label, if (time == END_OF_DAY_TIME) "当天结束" else time, picker, enabled = enabled)
     TimePickerPanel(picker, label, time, allowEndOfDay, onSelect = onSelect)
 }
 

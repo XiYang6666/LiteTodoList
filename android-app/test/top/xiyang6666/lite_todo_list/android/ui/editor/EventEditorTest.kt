@@ -6,6 +6,7 @@ import top.xiyang6666.lite_todo_list.core.record.SharedDateRange
 import top.xiyang6666.lite_todo_list.core.record.SharedRecurrence
 import top.xiyang6666.lite_todo_list.core.record.SharedTimeSlot
 import top.xiyang6666.lite_todo_list.android.calendar.CalendarMode
+import top.xiyang6666.lite_todo_list.android.ui.components.DayMark
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -29,6 +30,7 @@ import top.xiyang6666.lite_todo_list.core.model.Event
 import top.xiyang6666.lite_todo_list.core.model.EventDaySchedule
 import top.xiyang6666.lite_todo_list.core.model.EventRule
 import top.xiyang6666.lite_todo_list.core.model.EventPatch
+import top.xiyang6666.lite_todo_list.core.model.originalTimes
 import top.xiyang6666.lite_todo_list.core.model.inactivePatches
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.TodoTemplate
@@ -43,6 +45,27 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class EventEditorTest {
+    @Test
+    fun batchChangesSpanMonthsAndKeepUnrelatedExceptions() {
+        val first = EventPatch(LocalDate(2026, 12, 31))
+        val last = EventPatch(LocalDate(2027, 1, 1))
+        val extra = EventPatch(LocalDate(2027, 1, 2))
+        val event = Event("课程", "", listOf(EventRule.Recurring(first.date..last.date,
+            EventDaySchedule.AllDay, Recurrence.Daily)), TimeZone.UTC.id,
+            exclusions = setOf(first), additions = setOf(extra))
+        val source = EventResolver().resolve(event)
+        val initial = PatchDraft(event)
+        fun mark(patch: EventPatch, draft: PatchDraft) =
+            draft.dayMark(patch.date, source.originalTimes(patch.date), initial)
+        assertEquals(DayMark.CANCELLED, mark(first, initial))
+        assertEquals(DayMark.AVAILABLE, mark(last, initial))
+        assertEquals(DayMark.AVAILABLE, mark(extra, initial))
+        val changed = initial.setExcluded(setOf(first), false).setExcluded(setOf(last), true)
+        assertEquals(DayMark.CHANGED, mark(first, changed))
+        assertEquals(DayMark.CHANGED, mark(last, changed))
+        assertEquals(PatchDraft(setOf(last), setOf(extra)), changed)
+    }
+
     @Test
     fun cleanupOnlyRemovesUnmatchedExclusionsAndOverlappingAdditionsFromDraft() {
         val first = EventPatch(LocalDate(2026, 12, 14))

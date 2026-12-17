@@ -1,5 +1,18 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.layout.Arrangement
@@ -55,4 +68,46 @@ internal fun CalendarMonthGrid(
             }
         }
     }
+}
+
+internal fun ColorScheme.calendarDayColor(selected: Boolean, today: Boolean) = when {
+    selected -> primaryContainer
+    today -> secondaryContainer
+    else -> surface
+}
+
+@Composable
+internal fun CalendarDaySurface(
+    day: LocalDate, modifier: Modifier, selected: Boolean, today: Boolean,
+    markerLabel: String?, select: (LocalDate) -> Unit, muted: Boolean = false,
+    markers: @Composable () -> Unit,
+) {
+    Surface(
+        selected = selected,
+        onClick = { select(day) },
+        modifier = modifier.heightIn(min = 48.dp).semantics {
+            contentDescription = day.shortLabel() + (if (today) "，今天" else "") +
+                markerLabel?.let { "，$it" }.orEmpty()
+        },
+        shape = MaterialTheme.shapes.medium,
+        color = animateColorAsState(MaterialTheme.colorScheme.calendarDayColor(selected, today),
+            animationSpec = tween(FADE_MS)).value,
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(day.day.toString(), Modifier.padding(vertical = 12.dp),
+                color = if (muted) MaterialTheme.colorScheme.outline else LocalContentColor.current)
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)) { markers() }
+        }
+    }
+}
+
+@Composable
+internal fun CalendarDayMarker(color: Color, mark: DayMark = DayMark.AVAILABLE) {
+    val bounds = Modifier.size(5.dp)
+    Spacer(when (mark) {
+        DayMark.AVAILABLE -> bounds.background(color, CircleShape)
+        DayMark.CANCELLED -> bounds.border(1.dp, color, CircleShape)
+        DayMark.CHANGED -> bounds.background(color)
+    })
 }

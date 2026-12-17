@@ -1,5 +1,7 @@
 package top.xiyang6666.lite_todo_list.android.ui.components
 
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import top.xiyang6666.lite_todo_list.android.calendar.MONTH_PAGE_COUNT
@@ -10,6 +12,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class CalendarMonthGridTest {
+    @Test
+    fun selectedDayTakesPriorityOverTodayInBothThemes() {
+        for (colors in listOf(lightColorScheme(), darkColorScheme())) {
+            assertEquals(colors.surface, colors.calendarDayColor(selected = false, today = false))
+            assertEquals(colors.secondaryContainer, colors.calendarDayColor(selected = false, today = true))
+            assertEquals(colors.primaryContainer, colors.calendarDayColor(selected = true, today = false))
+            assertEquals(colors.primaryContainer, colors.calendarDayColor(selected = true, today = true))
+        }
+    }
+
     @Test
     fun monthPagesCrossYearsAndKeepTheEntirePickerRange() {
         assertEquals(LocalDate(1, 1, 1), monthAtPage(0))

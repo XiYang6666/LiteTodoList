@@ -199,6 +199,7 @@ private fun CreateButton(page: Page, visible: Boolean, open: (String) -> Unit) {
 internal fun AgendaScreen(state: AgendaUiState, actions: AgendaViewModel) {
     CompositionLocalProvider(
         LocalCategories provides state.agenda?.categories.orEmpty(),
+        LocalPickerToday provides state.agenda?.today,
         LocalFirstDayOfWeek provides state.calendarSettings.firstDay,
     ) {
         AgendaContent(state, actions)
