@@ -62,6 +62,24 @@ class SlotDraftTest {
     }
 
     @Test
+    fun endOfDaySurvivesReopeningAcrossYearAndDaylightSavingBoundaries() {
+        val slot = SlotDraft.Literal("00:00", "24:00")
+        val saved = Json.decodeFromString<DayTimeSlot>(Json.encodeToString(slot.value()))
+        assertEquals(slot, SlotDraft.Literal(saved))
+        for ((day, end) in listOf(
+            "2026-03-08" to "2026-03-09T04:00:00Z",
+            "2026-11-01" to "2026-11-02T05:00:00Z",
+            "2026-12-31" to "2027-01-01T05:00:00Z",
+        )) {
+            val date = LocalDate.parse(day)
+            val rule = EventRule.Once(date, listOf(SlotDraft.Literal(saved)).toSchedule())
+            val event = Event("课程", "", listOf(rule), "America/New_York")
+            val actual = event.occurrences(date..date).single() as EventOccurrence.Timed
+            assertEquals(kotlin.time.Instant.parse(end), actual.endExclusive)
+        }
+    }
+
+    @Test
     fun handEnteredTimesKeepPrecisionAndValidateBeforeSubmission() {
         val value = eventTimeSlot("23:45:12.125", "24:00")
         val draft = SlotDraft.Literal(value)

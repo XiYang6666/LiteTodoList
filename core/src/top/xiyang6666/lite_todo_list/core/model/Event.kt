@@ -10,8 +10,6 @@ import kotlin.uuid.Uuid
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.nanoseconds
 
 @Serializable
 data class Event(
@@ -89,17 +87,11 @@ sealed interface EventDaySchedule {
 @Serializable
 data class DayTimeSlot(
     val start: LocalTime,
-    val duration: Duration,
+    /** Exclusive wall-clock end. Null denotes 24:00 in the event's time zone. */
+    val end: LocalTime?,
 ) {
-    init {
-        val remaining = (NANOS_PER_DAY - start.toNanosecondOfDay()).nanoseconds
-        require(duration > Duration.ZERO && duration <= remaining) {
-            "A slot must have a positive duration and end within its calendar day"
-        }
-    }
+    init { require(end == null || start < end) { "A slot must end after its start" } }
 }
-
-private const val NANOS_PER_DAY = 86_400_000_000_000L
 
 internal object LocalDateRangeSerializer : KSerializer<LocalDateRange> {
     @Serializable

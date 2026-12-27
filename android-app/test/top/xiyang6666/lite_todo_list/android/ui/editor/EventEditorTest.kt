@@ -278,7 +278,7 @@ class EventEditorTest {
     @Test
     fun eventTimeSlotsRoundTripMidnightAndPreserveSeconds() {
         val midnight = eventTimeSlot("23:30", "24:00")
-        assertEquals(30.minutes, midnight.duration)
+        assertNull(midnight.end)
         assertEquals("24:00", midnight.endLabel())
         val seconds = eventTimeSlot("09:30:15", "10:45:30")
         assertEquals(LocalTime(9, 30, 15), seconds.start)

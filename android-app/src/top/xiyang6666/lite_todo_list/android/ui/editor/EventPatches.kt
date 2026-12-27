@@ -47,7 +47,7 @@ internal data class PatchDraft(
 }
 
 private fun ResolvedEvent.patchOrder() = compareBy<EventPatch>(
-    { it.date }, { fixedTime(it)?.literalSlot?.start }, { fixedTime(it)?.literalSlot?.duration },
+    { it.date }, { fixedTime(it)?.literalSlot?.start }, { fixedTime(it)?.literalSlot?.end?.toNanosecondOfDay() ?: Long.MAX_VALUE },
 )
 
 @Composable

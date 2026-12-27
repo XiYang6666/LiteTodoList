@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import top.xiyang6666.lite_todo_list.android.ui.components.TimeZoneField
@@ -316,21 +315,15 @@ internal fun EventRule.timeSummary(resolver: EventResolver): String = when (val 
     is EventDaySchedule.TimeSlots -> schedule.slots.joinToString("、") { it.slotSummary(resolver) }
 }
 
-private const val DAY_NANOS = 86_400_000_000_000L
-
 internal fun eventTimeSlot(start: String, end: String): DayTimeSlot {
     val first = parseTime(start)
-    val last = if (end.trim() == END_OF_DAY_TIME) DAY_NANOS else parseTime(end).toNanosecondOfDay()
-    val duration = last - first.toNanosecondOfDay()
-    require(duration > 0) { "结束时间必须晚于开始时间" }
-    return DayTimeSlot(first, duration.nanoseconds)
+    val last = if (end.trim() == END_OF_DAY_TIME) null else parseTime(end)
+    require(last == null || last > first) { "结束时间必须晚于开始时间" }
+    return DayTimeSlot(first, last)
 }
 
 private fun parseTime(text: String): LocalTime = runCatching { LocalTime.parse(text.trim()) }.getOrElse {
     throw IllegalArgumentException("请输入有效的时间，例如 09:00")
 }
 
-internal fun DayTimeSlot.endLabel(): String {
-    val end = start.toNanosecondOfDay() + duration.inWholeNanoseconds
-    return if (end == DAY_NANOS) END_OF_DAY_TIME else LocalTime.fromNanosecondOfDay(end).toString()
-}
+internal fun DayTimeSlot.endLabel(): String = end?.toString() ?: END_OF_DAY_TIME

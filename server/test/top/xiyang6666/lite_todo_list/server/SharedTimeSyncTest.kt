@@ -175,14 +175,14 @@ class SharedTimeSyncTest {
         val local = MemoryStateStore(ClientState())
         val core = LiteTodoListCore(local)
         val range = core.saveSharedTime(SharedDateRange("Term", day..day))
-        val slot = core.saveSharedTime(SharedTimeSlot("Late", DayTimeSlot(LocalTime(23, 0), 1.hours)))
+        val slot = core.saveSharedTime(SharedTimeSlot("Late", DayTimeSlot(LocalTime(23, 0), null)))
         val pattern = Recurrence(listOf(RecurrenceConditionGroup(listOf(
             RecurrenceCondition.Include(DateSelector.Every(2, Frequency.DAY)),
             RecurrenceCondition.Exclude(DateSelector.DaysOfMonth(setOf(15))),
         ))))
         val repeat = core.saveSharedTime(SharedRecurrence("Alternate", pattern))
         val rule = EventRule.Recurring(FieldValue.Reference(range), EventDaySchedule.TimeSlots(listOf(
-            FieldValue.Reference(slot), FieldValue.Literal(DayTimeSlot(LocalTime(8, 0), 1.hours)),
+            FieldValue.Reference(slot), FieldValue.Literal(DayTimeSlot(LocalTime(8, 0), LocalTime(9, 0))),
             FieldValue.Reference(slot),
         )), FieldValue.Reference(repeat))
         val event = Event("Class", "", listOf(rule, rule), "UTC")
@@ -214,7 +214,7 @@ class SharedTimeSyncTest {
     fun linkedExtraFollowsSharedSlotAcrossDevicesWhileCopyStaysFixed() {
         val a = LiteTodoListCore()
         val b = LiteTodoListCore()
-        val slot = DayTimeSlot(LocalTime(8, 0), 1.hours)
+        val slot = DayTimeSlot(LocalTime(8, 0), LocalTime(9, 0))
         val id = a.saveSharedTime(SharedTimeSlot("Class", slot))
         val event = Event("Class", "", listOf(EventRule.Once(day)), "UTC",
             additions = setOf(EventPatch(day, slot), EventPatch(end, FieldValue.Reference(id))))
@@ -222,7 +222,7 @@ class SharedTimeSyncTest {
         a.synchronize(workspaceId, transport)
         b.synchronize(workspaceId, transport)
         assertEquals(event, b.linkedEvents(id).single().item)
-        b.saveSharedTime(SharedTimeSlot("Class", slot.copy(start = LocalTime(10, 0))), id)
+        b.saveSharedTime(SharedTimeSlot("Class", DayTimeSlot(LocalTime(10, 0), LocalTime(11, 0))), id)
         b.synchronize(workspaceId, transport)
         a.synchronize(workspaceId, transport)
         val events = a.calendarSnapshot(dates).events
@@ -235,7 +235,7 @@ class SharedTimeSyncTest {
     fun mixedRulesSurviveRetryRestartAndTypeConflict() {
         val a = LiteTodoListCore()
         val b = LiteTodoListCore()
-        val time = DayTimeSlot(LocalTime(8, 0), 1.hours)
+        val time = DayTimeSlot(LocalTime(8, 0), LocalTime(9, 0))
         val slot = a.saveSharedTime(SharedTimeSlot("Morning", time))
         val once = EventRule.Once(day, EventDaySchedule.TimeSlots(listOf(FieldValue.Reference(slot))))
         val recurring = EventRule.Recurring(end..end, EventDaySchedule.AllDay, Recurrence.Daily)
@@ -255,7 +255,7 @@ class SharedTimeSyncTest {
         assertEquals(mixed, b.eventList.single().item)
         assertEquals(listOf(EventRule.Once(day, EventDaySchedule.TimeSlots(listOf(time))), recurring),
             EventResolver(b.sharedTimes).resolve(mixed).rules.map { it.literal() })
-        b.saveSharedTime(SharedTimeSlot("Morning", time.copy(start = LocalTime(10, 0))), slot)
+        b.saveSharedTime(SharedTimeSlot("Morning", DayTimeSlot(LocalTime(10, 0), LocalTime(11, 0))), slot)
         b.synchronize(workspaceId, transport)
         a.synchronize(workspaceId, transport)
         val file = java.nio.file.Files.createTempFile("mixed-rules", ".json")
@@ -280,12 +280,12 @@ class SharedTimeSyncTest {
     fun missingOrWrongSlotSkipsOnlyTheAffectedRule() {
         val id = Uuid.random()
         val schedule = EventDaySchedule.TimeSlots(listOf(FieldValue.Reference(id),
-            FieldValue.Literal(DayTimeSlot(LocalTime(9, 0), 1.hours))))
+            FieldValue.Literal(DayTimeSlot(LocalTime(9, 0), LocalTime(10, 0)))))
         val event = Event("Mixed", "", listOf(EventRule.Recurring(dates, schedule, Recurrence.Daily),
             EventRule.Once(day, EventDaySchedule.AllDay)), "UTC")
         assertEquals(1, event.occurrences(dates).size)
         assertEquals(1, event.occurrences(dates, EventResolver(mapOf(id to SharedDateRange("Wrong", dates)))).size)
-        val resolver = EventResolver(mapOf(id to SharedTimeSlot("New", DayTimeSlot(LocalTime(10, 0), 1.hours))))
+        val resolver = EventResolver(mapOf(id to SharedTimeSlot("New", DayTimeSlot(LocalTime(10, 0), LocalTime(11, 0)))))
         assertEquals(7, event.occurrences(dates, resolver).size)
     }
 

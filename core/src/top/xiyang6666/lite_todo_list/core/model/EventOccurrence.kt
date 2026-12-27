@@ -35,8 +35,9 @@ private fun EventPatch.occurrence(zone: TimeZone?): EventOccurrence? {
     val time = literalSlot ?: return null
     val eventZone = zone ?: return null
     val start = LocalDateTime(date, time.start).scheduledInstant(eventZone) ?: return null
-    val end = start + time.duration
-    if (end > date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(eventZone)) return null
+    val end = if (time.end == null) date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(eventZone)
+        else LocalDateTime(date, time.end).scheduledInstant(eventZone) ?: return null
+    if (end <= start) return null
     return EventOccurrence.Timed(date, start, end)
 }
 

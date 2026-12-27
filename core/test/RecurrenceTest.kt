@@ -38,7 +38,7 @@ class RecurrenceTest {
         assertTrue(event.occurrences(before..before).isEmpty())
         assertTrue(event.occurrences(after..after).isEmpty())
         val slots = EventDaySchedule.TimeSlots(listOf(
-            DayTimeSlot(LocalTime(23, 0), 1.hours), DayTimeSlot(LocalTime(9, 0), 1.hours),
+            DayTimeSlot(LocalTime(23, 0), null), DayTimeSlot(LocalTime(9, 0), LocalTime(10, 0)),
         ))
         val timed = EventRule.Once(day, slots)
         assertFailsWith<IllegalArgumentException> { event.copy(rules = listOf(timed)) }
@@ -86,8 +86,8 @@ class RecurrenceTest {
             RecurrenceConditionGroup(listOf(RecurrenceCondition.Include(DateSelector.DaysOfMonth(setOf(12, 16))))),
         ))
         val slots = EventDaySchedule.TimeSlots(listOf(
-            DayTimeSlot(LocalTime(9, 0), 1.hours),
-            DayTimeSlot(LocalTime(15, 0), 1.hours),
+            DayTimeSlot(LocalTime(9, 0), LocalTime(10, 0)),
+            DayTimeSlot(LocalTime(15, 0), LocalTime(16, 0)),
         ))
         val timed = EventRule.Recurring(dates, slots, recurrence)
         val allDay = EventRule.Recurring(dates, EventDaySchedule.AllDay, recurrence)
@@ -115,7 +115,7 @@ class RecurrenceTest {
         val gap = LocalDate(2026, 3, 8)
         val overlap = LocalDate(2026, 11, 1)
         fun occurrence(date: LocalDate, time: LocalTime): List<EventOccurrence> {
-            val schedule = EventDaySchedule.TimeSlots(listOf(DayTimeSlot(time, 1.hours)))
+            val schedule = EventDaySchedule.TimeSlots(listOf(DayTimeSlot(time, LocalTime(time.hour + 1, time.minute))))
             val event = Event("Clock change", "",
                 listOf(EventRule.Once(date, schedule)), "America/New_York")
             return event.occurrences(date..date)
@@ -131,6 +131,6 @@ class RecurrenceTest {
         assertFailsWith<IllegalArgumentException> { Recurrence(emptyList()) }
         assertFailsWith<IllegalArgumentException> { RecurrenceConditionGroup(emptyList()) }
         assertFailsWith<IllegalArgumentException> { DateSelector.Every(0, Frequency.DAY) }
-        assertFailsWith<IllegalArgumentException> { DayTimeSlot(LocalTime(23, 0), 2.hours) }
+        assertFailsWith<IllegalArgumentException> { DayTimeSlot(LocalTime(23, 0), LocalTime(1, 0)) }
     }
 }
