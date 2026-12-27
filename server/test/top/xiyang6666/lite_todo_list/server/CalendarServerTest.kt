@@ -39,6 +39,7 @@ import top.xiyang6666.lite_todo_list.core.sync.OperationResult
 import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import top.xiyang6666.lite_todo_list.core.sync.SyncOperation
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
+import top.xiyang6666.lite_todo_list.core.sync.TemplateAppend
 import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
 import top.xiyang6666.lite_todo_list.core.sync.WorkspaceInfo
 import kotlin.test.Test
@@ -122,7 +123,10 @@ class CalendarServerTest {
         val history = TodoTemplateHistory(listOf(TodoTemplateRevision(Instant.parse("2026-12-01T00:00:00Z"), template)))
 
         suspend fun sync(value: RecordValue): SyncResponse {
-            val request = SyncRequest(workspaceId, null, SyncOperation(Uuid.random(), id, null, value))
+            val operation = if (value is RecordValue.TodoTemplateHistory)
+                SyncOperation(Uuid.random(), id, null, null, append = TemplateAppend(0, value.history.revisions))
+            else SyncOperation(Uuid.random(), id, null, value)
+            val request = SyncRequest(workspaceId, null, operation)
             val response = client.post(SYNC_PATH) {
                 bearerAuth("token")
                 contentType(ContentType.Application.Json)

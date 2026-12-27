@@ -315,6 +315,8 @@ internal class AgendaViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
+    fun retryOversized() = change("无法重新提交超限记录", sync = true) { retryOversizedUploads() }
+
     fun synchronize() = synchronize(promptForPermission = true)
 
     fun permissionRequestStarted() {

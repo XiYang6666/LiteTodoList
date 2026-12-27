@@ -1,11 +1,20 @@
 package top.xiyang6666.lite_todo_list.android.ui.agenda
 
 import kotlin.test.Test
+import top.xiyang6666.lite_todo_list.android.data.Connection
+import top.xiyang6666.lite_todo_list.core.sync.LocalSyncSummary
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AgendaNavigationTest {
+    @Test
+    fun oversizedRecordIsShownSeparatelyFromPendingAndConflictedRecords() {
+        val state = AgendaUiState(connection = Connection.parse("https://example.org", "test"),
+            summary = LocalSyncSummary(1, 2, true, listOf("周报")))
+        assertEquals("1 条修改待同步 · 2 条同步冲突 · 上传超限 周报", state.syncStatus())
+    }
+
     @Test
     fun selectsDestinationBeforeMultiPageAnimationFinishes() {
         val navigation = AgendaNavigationState(Page.EVENTS.ordinal, Page.HOME.ordinal)

@@ -4,6 +4,7 @@ import top.xiyang6666.lite_todo_list.core.record.RecordValue
 import top.xiyang6666.lite_todo_list.core.record.SharedTime
 import top.xiyang6666.lite_todo_list.core.record.SharedTimeResolver
 import top.xiyang6666.lite_todo_list.core.record.visibleValue
+import kotlin.uuid.Uuid
 
 internal fun ClientState.applyResponse(operation: SyncOperation?, response: SyncResponse): ClientState {
     if (response.workspaceId != workspaceId) throw WorkspaceMismatch()
@@ -29,7 +30,11 @@ private fun ClientState.applyOperationResult(operation: SyncOperation, result: O
             copy(pending = edits)
         }
         is OperationResult.Applied -> {
-            edits.removeAt(index)
+            val sent = edits.removeAt(index)
+            if (sent.batch?.more == true) {
+                // The full local value remains queued. A new ID identifies the next prefix.
+                edits.add(index, PendingEdit(operation.copy(operationId = Uuid.random()), sent.updatedAt))
+            }
             copy(pending = edits).advanceBaseVersion(operation, result.version)
         }
     }

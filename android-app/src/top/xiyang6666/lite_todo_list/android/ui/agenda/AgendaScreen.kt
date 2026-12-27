@@ -351,7 +351,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
             pageStates.SaveableStateProvider(view?.name ?: "main") {
                 if (view != null) {
                     AgendaList(Page.TODOS, view, agenda, padding, todoFilter, { todoFilter = it }, state.homeFilters,
-                        state.syncError, state.conflicts.size, state.syncStatus(), actions, ::open, {})
+                        state, actions, ::open, {})
                 } else HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
@@ -364,7 +364,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                             openSettings = { open("calendarSettings") })
                     } else AgendaList(
                         destination, null, agenda, padding, todoFilter, { todoFilter = it }, state.homeFilters,
-                        state.syncError, state.conflicts.size, state.syncStatus(), actions, ::open, { todoView = TodoView.OVERDUE }, filters[destination],
+                        state, actions, ::open, { todoView = TodoView.OVERDUE }, filters[destination],
                     )
                 }
             }
@@ -463,14 +463,15 @@ private fun AgendaList(
     todoFilter: TodoFilter,
     selectFilter: (TodoFilter) -> Unit,
     filters: HomeFilters,
-    syncError: String?,
-    conflicts: Int,
-    syncStatus: String?,
+    state: AgendaUiState,
     actions: AgendaViewModel,
     open: (String, String?) -> Unit,
     showOverdue: () -> Unit,
     categoryFilter: CategoryFilter? = null,
 ) {
+    val syncError = state.syncError
+    val conflicts = state.conflicts.size
+    val syncStatus = state.syncStatus()
     var templateFilter by rememberSaveable { mutableStateOf(TemplateFilter.ALL) }
     var eventFilter by rememberSaveable { mutableStateOf(EventFilter.OPEN) }
     if (destination == Page.EVENTS) {
@@ -492,6 +493,10 @@ private fun AgendaList(
                 syncStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 if (conflicts > 0) TextButton(onClick = { open("conflict", null) }) {
                     Text("处理同步冲突（${conflicts}）")
+                }
+                if (state.summary.oversized.isNotEmpty()) {
+                    Text("请缩短超限记录的内容并重新保存，或检查服务器的请求大小限制。", color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = actions::retryOversized, enabled = !state.syncing) { Text("重试超限记录") }
                 }
                 syncError?.let {
                     TextButton(onClick = { open("syncSettings", null) }) {
@@ -942,6 +947,7 @@ internal fun AgendaUiState.syncStatus(): String? {
         if (syncing) add("正在同步")
         if (summary.pendingCount > 0) add("${summary.pendingCount} 条修改待同步")
         if (summary.conflictCount > 0) add("${summary.conflictCount} 条同步冲突")
+        if (summary.oversized.isNotEmpty()) add("上传超限 " + summary.oversized.joinToString("、", limit = 3))
     }.joinToString(" · ").ifEmpty { null }
 }
 

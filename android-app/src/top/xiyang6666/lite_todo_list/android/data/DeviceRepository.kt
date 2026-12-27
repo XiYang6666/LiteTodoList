@@ -12,6 +12,8 @@ import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
 import top.xiyang6666.lite_todo_list.core.sync.ClientState
 import top.xiyang6666.lite_todo_list.core.storage.JsonStateStore
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
+import top.xiyang6666.lite_todo_list.core.sync.UploadTooLarge
+import top.xiyang6666.lite_todo_list.core.sync.encodeBody
 import top.xiyang6666.lite_todo_list.core.sync.SyncResponse
 import top.xiyang6666.lite_todo_list.core.sync.SyncTransport
 import top.xiyang6666.lite_todo_list.core.storage.TextStateStorage
@@ -151,7 +153,7 @@ internal class AndroidSyncTransport(private val settings: Connection) : SyncTran
     fun workspace(): WorkspaceInfo = Json.decodeFromString(send("/workspace", null))
 
     override fun exchange(request: SyncRequest): SyncResponse =
-        Json.decodeFromString(send("", Json.encodeToString(request).encodeToByteArray()))
+        Json.decodeFromString(send("", request.encodeBody()))
 
     private fun send(path: String, body: ByteArray?): String {
         val endpoint = URI(settings.endpoint.toString() + path)
@@ -171,6 +173,7 @@ internal class AndroidSyncTransport(private val settings: Connection) : SyncTran
             }
             val status = connection.responseCode
             if (status == 409) throw WorkspaceMismatch()
+            if (status == 413) throw UploadTooLarge()
             if (status != 200) throw HttpStatusException(status)
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally {

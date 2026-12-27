@@ -20,6 +20,7 @@ internal fun ClientState.reviseTemplate(id: Uuid, input: TodoTemplate, clock: Cl
     val history = existing?.history?.revise(template, now) ?: TodoTemplateHistory(
         listOf(TodoTemplateRevision(now, template))
     )
+    requireUploadableRevision(id, history.revisions.last())
     return save(id, RecordValue.TodoTemplateHistory(history), clock)
 }
 

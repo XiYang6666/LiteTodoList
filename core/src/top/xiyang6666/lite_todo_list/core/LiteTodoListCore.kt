@@ -209,6 +209,12 @@ class LiteTodoListCore(
     fun synchronize(workspaceId: Uuid, transport: SyncTransport) =
         syncEngine.synchronize(workspaceId, transport)
 
+    fun retryOversizedUploads() {
+        store.update { state ->
+            state.copy(pending = state.pending.map { if (it.tooLarge) it.copy(tooLarge = false) else it })
+        }
+    }
+
     fun resolveConflict(expected: SyncConflict, resolution: ConflictResolution): ConflictResolutionResult {
         var result = ConflictResolutionResult.AlreadyResolved
         store.update { state ->

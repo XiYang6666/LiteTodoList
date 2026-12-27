@@ -12,31 +12,42 @@ import top.xiyang6666.lite_todo_list.core.record.visibleItems
 import top.xiyang6666.lite_todo_list.core.record.withSharedTime
 
 internal fun ClientState.nextUploadIndex(): Int {
-    val blocked = pending.filter { it.conflicted }.mapTo(mutableSetOf()) { it.operation.key }
-    return pending.indexOfFirst { it.operation.key !in blocked }
+    val blocked = pending.filter { it.conflicted || it.tooLarge }.mapTo(mutableSetOf()) { it.operation.key }
+    return pending.indexOfFirst { it.operation.key !in blocked && !dependsOnRejected(it.operation) }
 }
 
-internal fun ClientState.prepareUpload(): ClientState =
-    removeConfirmedRecordDrafts().markNextSubmitted()
+private fun ClientState.dependsOnRejected(op: SyncOperation): Boolean = pending.any { edit ->
+    if (!edit.tooLarge) return@any false
+    val id = edit.operation.recordId
+    val failed = edit.operation.value
+    when (val value = op.value) {
+        is RecordValue.TodoTemplateHistory -> value.history.revisions.any { it.template?.references(id) == true }
+        is RecordValue.Event -> value.event.references(id)
+        is RecordValue.TodoOccurrence -> id == op.recordId && failed is RecordValue.TodoTemplateHistory
+        is SharedTime -> failed is RecordValue.TodoTemplateHistory &&
+            failed.history.revisions.any { it.template?.references(op.recordId) == true }
+        else -> false
+    }
+}
+
+internal fun ClientState.prepareUpload(): ClientState {
+    var state = removeConfirmedRecordDrafts()
+    while (true) {
+        val index = state.nextUploadIndex()
+        val draft = if (index < 0) state.nextRecordDraft() ?: return state else null
+        val edit = draft?.value ?: state.pending[index]
+        if (edit.submitted) return state
+        val planned = state.planUpload(edit)
+        state = if (draft != null) state.copy(pending = state.pending + planned, recordDrafts = state.recordDrafts - draft.key)
+            else state.copy(pending = state.pending.toMutableList().also { it[index] = planned })
+        if (planned.submitted) return state
+    }
+}
 
 internal fun ClientState.nextRecordDraft(): Map.Entry<String, PendingEdit>? {
     if (recordDrafts.isEmpty()) return null
     val blocked = pending.mapTo(mutableSetOf()) { it.operation.key }
-    return recordDrafts.entries.firstOrNull { it.key !in blocked }
-}
-
-private fun ClientState.markNextSubmitted(): ClientState {
-    val index = nextUploadIndex()
-    if (index < 0) {
-        val (key, draft) = nextRecordDraft() ?: return this
-        // Persist the exact payload before sending it so a lost response can be retried verbatim.
-        return copy(pending = pending + draft.copy(submitted = true), recordDrafts = recordDrafts - key)
-    }
-    val edit = pending[index]
-    if (edit.submitted) return this
-    val edits = pending.toMutableList()
-    edits[index] = edit.copy(submitted = true)
-    return copy(pending = edits)
+    return recordDrafts.entries.firstOrNull { it.key !in blocked && !dependsOnRejected(it.value.operation) }
 }
 
 internal fun ClientState.enqueue(
@@ -77,6 +88,10 @@ internal fun ClientState.enqueue(
 
 internal fun ClientState.stageRecord(id: Uuid, value: RecordValue?, clock: Clock): ClientState {
     val key = id.toString()
+    // A rejected upload never reached the server. A corrected draft can replace it.
+    if (pending.any { it.operation.key == key && it.tooLarge }) {
+        return copy(pending = pending.filterNot { it.operation.key == key && it.tooLarge }).stageRecord(id, value, clock)
+    }
     if (value is SharedTime && value !is SharedTimeSlot) {
         val now = clock.now()
         val linked = visibleItems().any { entry ->

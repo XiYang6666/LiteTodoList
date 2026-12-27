@@ -1,5 +1,6 @@
 package top.xiyang6666.lite_todo_list.server
 
+import top.xiyang6666.lite_todo_list.core.model.TodoTemplateHistory
 import top.xiyang6666.lite_todo_list.core.record.SharedTime
 import top.xiyang6666.lite_todo_list.core.record.withSharedTime
 import top.xiyang6666.lite_todo_list.core.record.SharedTimeResolver
@@ -93,14 +94,23 @@ class SyncServer(
         val current = account.records[operation.key]
         // Independent clients can reach the same value (including a tombstone).
         // Acknowledge that version without appending a change or replacing a receipt.
-        if (current != null && current.value == operation.value) {
+        if (operation.append == null && current != null && current.value == operation.value) {
             return account.withReceipt(operation, OperationResult.Applied(current.version))
         }
         if (operation.baseVersion != current?.version) {
             return account.withReceipt(operation, OperationResult.Conflict)
         }
         val previous = current?.value
-        val next = operation.value
+        val append = operation.append
+        val next = if (append == null) {
+            require(operation.value !is RecordValue.TodoTemplateHistory) { "Use template revisions" }
+            operation.value
+        } else {
+            require(previous == null || previous is RecordValue.TodoTemplateHistory)
+            val prefix = (previous as? RecordValue.TodoTemplateHistory)?.history?.revisions.orEmpty()
+            require(prefix.size == append.offset) { "Template revision count changed" }
+            RecordValue.TodoTemplateHistory(TodoTemplateHistory(prefix + append.revisions))
+        }
         if (previous != null && next != null && (previous is RecordValue.Category || next is RecordValue.Category)) {
             require(previous is RecordValue.Category && next is RecordValue.Category)
             require(previous.category.createdAt == next.category.createdAt)
@@ -111,17 +121,10 @@ class SyncServer(
                 "Shared times cannot be deleted or change type"
             }
         }
-        val previousTemplate = current?.value as? RecordValue.TodoTemplateHistory
-        if (previousTemplate != null) {
-            val template = requireNotNull(operation.value as? RecordValue.TodoTemplateHistory) {
-                "Stop the template to retain its history"
-            }
-            val previous = previousTemplate.history.revisions
-            require(template.history.revisions.size > previous.size &&
-                template.history.revisions.take(previous.size) == previous) { "Template history is append-only" }
-        }
+        require(previous !is RecordValue.TodoTemplateHistory || append != null) { "Template history is append-only" }
         val now = clock.now()
-        val accepted = if (next is RecordValue.TodoTemplateHistory) {
+        // An intermediate prefix may refer to an old library. Refresh only the final revision.
+        val accepted = if (next is RecordValue.TodoTemplateHistory && append?.more != true) {
             val library = account.records.values.mapNotNull { entry ->
                 (entry.value as? SharedTime)?.let { entry.id to it }
             }.toMap()

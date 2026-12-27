@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import top.xiyang6666.lite_todo_list.core.model.Todo
 import top.xiyang6666.lite_todo_list.core.model.TodoOccurrenceId
 import top.xiyang6666.lite_todo_list.core.record.RecordValue
+import top.xiyang6666.lite_todo_list.core.record.SharedTime
 
 @Serializable
 data class ClientState(
@@ -26,7 +27,12 @@ data class PendingEdit(
     val updatedAt: Instant,
     val conflicted: Boolean = false,
     val submitted: Boolean = false,
-)
+    val batch: TemplateAppend? = null,
+    val tooLarge: Boolean = false,
+) {
+    // Keep the complete local history visible while a prefix is being sent.
+    fun upload(): SyncOperation = if (batch == null) operation else operation.copy(value = null, append = batch)
+}
 
 @Serializable
 data class SyncConflict(
@@ -51,11 +57,26 @@ internal fun ClientState.conflict(key: String): SyncConflict? {
 }
 
 
-data class LocalSyncSummary(val pendingCount: Int, val conflictCount: Int, val hasLocalData: Boolean)
+data class LocalSyncSummary(
+    val pendingCount: Int, val conflictCount: Int, val hasLocalData: Boolean,
+    val oversized: List<String> = emptyList(),
+)
 
 fun ClientState.syncSummary(): LocalSyncSummary {
     val conflicts = pending.filter { it.conflicted }.mapTo(mutableSetOf()) { it.operation.key }
     val changed = pending.mapTo(mutableSetOf()) { it.operation.key } + recordDrafts.keys
-    return LocalSyncSummary((changed - conflicts).size, conflicts.size,
-        changed.isNotEmpty() || records.isNotEmpty() || deletedTodos.isNotEmpty())
+    val oversized = pending.filter { it.tooLarge }.associate { edit ->
+        val op = edit.operation
+        op.key to when (val value = op.value) {
+            is RecordValue.Todo -> value.todo.title
+            is RecordValue.Event -> value.event.title
+            is RecordValue.TodoTemplateHistory -> value.history.revisions.last { it.template != null }.template!!.title
+            is RecordValue.TodoOccurrence -> value.occurrence.todo.title
+            is RecordValue.Category -> value.category.name
+            is SharedTime -> value.name
+            else -> op.key
+        }.take(60)
+    }
+    return LocalSyncSummary((changed - conflicts - oversized.keys).size, conflicts.size,
+        changed.isNotEmpty() || records.isNotEmpty() || deletedTodos.isNotEmpty(), oversized.values.toList())
 }

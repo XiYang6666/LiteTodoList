@@ -30,12 +30,12 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import top.xiyang6666.lite_todo_list.core.sync.MAX_SYNC_BODY_BYTES
 import top.xiyang6666.lite_todo_list.core.sync.SyncRequest
 import top.xiyang6666.lite_todo_list.core.sync.WorkspaceMismatch
 
 internal const val SYNC_PATH = "/sync/v1"
 internal const val SNAPSHOT_PATH = "/calendar/v1/snapshot"
-private const val MAX_SYNC_BODY_BYTES = 1024L * 1024
 
 fun Application.calendarServer(
     server: SyncServer,
@@ -64,7 +64,7 @@ fun Application.calendarServer(
                 call.respond(withContext(Dispatchers.IO) { server.workspace(account) })
             }
             route(SYNC_PATH) {
-                install(RequestBodyLimit) { bodyLimit { MAX_SYNC_BODY_BYTES } }
+                install(RequestBodyLimit) { bodyLimit { MAX_SYNC_BODY_BYTES.toLong() } }
                 post {
                     val account = checkNotNull(call.principal<UserIdPrincipal>()).name
                     val response = try {
