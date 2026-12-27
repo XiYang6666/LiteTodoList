@@ -68,6 +68,8 @@ Android 布局和交互改动尽量在模拟器或真机复查。按改动范围
 
 ## Git 提交
 
-- 每条提交消息末尾包含一行 `Co-authored-by: Codex <codex@openai.com>`，与正文（无正文时与标题）之间空一行。
-- 用 `git commit --amend` 或 `git rebase` 改写历史时，确保每条提交中该署名恰好出现一次，并保留其他共同作者。
+- `pre-commit` 钩子自动更新的统计图 `assets/codex-usage.svg` 随本次改动一起提交，不得排除或还原。先用 `git add` 暂存本次改动，再执行不带文件路径的 `git commit`。
+- 提交失败后，重试前检查统计图的暂存状态。若钩子生成的更新仍未暂存，用 `git add -- assets/codex-usage.svg` 补入暂存区。提交后核对统计图更新已包含在该提交中。
+- 在每条提交消息末尾按实际参与情况填写共同作者署名，格式为 `Co-authored-by: 名称 <邮箱>`，每位共同作者一行。署名区与正文（无正文时与标题）之间空一行。例如，Codex 参与时可写 `Co-authored-by: Codex <codex@openai.com>`。
+- 用 `git commit --amend` 或 `git rebase` 改写历史时，保留原有共同作者，确保每条提交中每位共同作者的署名恰好出现一次。
 - 提交后执行 `git log -1 --format="%(trailers:key=Co-authored-by)"` 核对署名。
