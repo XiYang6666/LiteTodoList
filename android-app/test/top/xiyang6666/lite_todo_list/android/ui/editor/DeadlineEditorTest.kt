@@ -26,6 +26,7 @@ class DeadlineEditorTest {
     @Test
     fun everyRuleLoadsItsFieldsAndSurvivesEditorStateRestoration() {
         val rules = listOf(
+            DeadlineRule.None,
             DeadlineRule.Elapsed(1.5.hours),
             DeadlineRule.Elapsed(10_000.hours + 59.minutes),
             DeadlineRule.AfterDays(2),
@@ -47,6 +48,9 @@ class DeadlineEditorTest {
     @Test
     fun onlyVisibleFieldsAreRequiredForTheSelectedRule() {
         val draft = DeadlineDraft(hours = "1", minutes = "30", offset = "-1", day = "32", time = "invalid")
+        val noDeadline = draft.copy(kind = DeadlineKind.NONE, hours = "invalid")
+        assertEquals(DeadlineRule.None, noDeadline.toRule())
+        assertEquals("无截止时间", noDeadline.summary())
         assertEquals(DeadlineRule.Elapsed(1.5.hours), draft.toRule())
         assertFailsWith<IllegalArgumentException> { draft.copy(kind = DeadlineKind.AFTER_DAYS).toRule() }
         val calendar = draft.copy(kind = DeadlineKind.IN_WEEK, offset = "0", weekday = DayOfWeek.FRIDAY)

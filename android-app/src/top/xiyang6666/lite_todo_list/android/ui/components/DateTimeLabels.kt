@@ -7,6 +7,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import top.xiyang6666.lite_todo_list.core.sync.CalendarEvent
 
+internal const val NO_DEADLINE_LABEL = "无截止时间"
 internal val weekdays = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 internal fun LocalDate.shortLabel(): String = "${year}年${month.ordinal + 1}月${day}日"

@@ -28,6 +28,24 @@ class DeadlineRuleTest {
     private val publishAt = Instant.parse("2026-12-07T01:00:00Z")
 
     @Test
+    fun noDeadlineIsAValidPreviewAndPublishesManuallyAndAutomatically() {
+        val template = TodoTemplate("Read", "", listOf(publication), shanghai.id, DeadlineRule.None)
+        val restored = Json.decodeFromString<TodoTemplate>(Json.encodeToString(template))
+        assertEquals(template, restored)
+        val preview = restored.upcomingDeadlines(publishAt - 1.hours, 1).single()
+        assertEquals(DeadlineResolution.Resolved(null), preview.resolution)
+
+        val client = LiteTodoListCore(clock = object : Clock { override fun now() = publishAt })
+        val id = client.saveTodoTemplate(restored)
+        assertEquals(preview.resolution, client.publishTodoNow(id, client.todoTemplateHistories.single().item))
+        val snapshot = client.calendarSnapshot(publishDate..publishDate, shanghai)
+        assertEquals(2, snapshot.todos.size)
+        assertTrue(snapshot.todos.all { it.publishAt == publishAt && it.deadline == null && !it.deadlineAtEndOfDay })
+        val tomorrow = LocalDate(2026, 12, 8)
+        assertTrue(client.calendarSnapshot(tomorrow..tomorrow, shanghai).todos.isEmpty())
+    }
+
+    @Test
     fun resolvesFlatRulesInTheTemplateTimeZone() {
         assertDeadline(DeadlineRule.Elapsed(8.hours), "2026-12-07T09:00:00Z", endsDay = false)
         assertDeadline(DeadlineRule.AfterDays(3), "2026-12-10T16:00:00Z")

@@ -88,6 +88,9 @@ internal data class Agenda(
 ) {
     val categories = categoryEntries.toMap()
     val overdueTodos = todos.filter { it.isOverdueAt(now) }
+    val undatedTodos = todos.filter {
+        it.deadline == null && it.status == TodoStatus.INCOMPLETE && it.isPublishedAt(now)
+    }
 
     fun filteredByCategory(ids: Set<Uuid?>): Agenda {
         if (ids.isEmpty()) return this
@@ -123,7 +126,7 @@ internal fun LiteTodoListCore.agenda(
             publishedTodoOccurrences(now).map {
                 it.todo.asCalendarTodo("${it.id.templateId}/${it.id.publishAt}")
             })
-        .sortedWith(compareBy({ it.deadline }, { it.id }))
+        .sortedWith(CalendarTodo.byDeadline)
     val remaining = todos.filter {
         it.status == TodoStatus.INCOMPLETE && it.isPublishedAt(now) && !it.isOverdueAt(now)
     }
@@ -139,7 +142,7 @@ internal fun LiteTodoListCore.agenda(
         categoryEntries = categoryList.map { it.meta.id to it.item },
         todayTodos = remaining.filter { it.deadlineDate(zone) == today },
         upcomingTodos = remaining.filter {
-            val date = it.deadlineDate(zone)
+            val date = it.deadlineDate(zone) ?: return@filter false
             date > today && (todoDates == null || date in todoDates)
         },
         todos = todos,
@@ -187,14 +190,18 @@ internal class CalendarPeriods(agenda: Agenda) {
 
 private fun CalendarEvent.occurrenceKey() = Triple(eventId, start ?: date, endExclusive)
 
-internal fun CalendarTodo.endsDisplayDay(zone: TimeZone): Boolean =
-    deadlineAtEndOfDay && deadlineDate(zone).plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone) == deadline
+internal fun CalendarTodo.endsDisplayDay(zone: TimeZone): Boolean {
+    if (!deadlineAtEndOfDay) return false
+    val date = deadlineDate(zone) ?: return false
+    return date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone) == deadline
+}
 
-internal fun CalendarTodo.deadlineDate(zone: TimeZone): LocalDate =
-    (if (deadlineAtEndOfDay) deadline - 1.nanoseconds else deadline).toLocalDateTime(zone).date
+internal fun CalendarTodo.deadlineDate(zone: TimeZone): LocalDate? = deadline?.let {
+    (if (deadlineAtEndOfDay) it - 1.nanoseconds else it).toLocalDateTime(zone).date
+}
 
 internal fun CalendarTodo.isOverdueAt(now: Instant): Boolean =
-    status == TodoStatus.INCOMPLETE && isPublishedAt(now) && deadline <= now
+    status == TodoStatus.INCOMPLETE && isPublishedAt(now) && deadline?.let { it <= now } == true
 
 internal fun Todo.asCalendarTodo(id: String): CalendarTodo =
     CalendarTodo(id, title, deadline, status, publishAt, description, deadlineAtEndOfDay, categoryId, immediateSource)

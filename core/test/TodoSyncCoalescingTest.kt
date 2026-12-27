@@ -82,6 +82,7 @@ class TodoSyncCoalescingTest {
         restarted.setTodoStatus(id, TodoStatus.INCOMPLETE)
         assertEquals(listOf(submitted), store.read().pending.map { it.operation })
         assertEquals(submitted.value, store.read().recordDrafts.getValue(id.toString()).operation.value)
+        restarted.saveTodo(todo.copy(deadline = null), id)
         restarted.setTodoStatus(id, TodoStatus.COMPLETED)
         var requests = 0
         restarted.synchronize(workspaceId) { request ->
@@ -91,7 +92,7 @@ class TodoSyncCoalescingTest {
                 assertEquals(submitted, operation)
             } else {
                 assertEquals(1L, operation.baseVersion)
-                assertEquals(RecordValue.Todo(todo.copy(status = TodoStatus.COMPLETED)), operation.value)
+                assertEquals(RecordValue.Todo(todo.copy(deadline = null, status = TodoStatus.COMPLETED)), operation.value)
             }
             SyncResponse(workspaceId, version, listOf(VersionedRecord(id, version, now, operation.value)), OperationResult.Applied(version))
         }

@@ -11,7 +11,7 @@ data class TodoTemplateSource(val templateId: Uuid, val titleAtPublication: Stri
 data class Todo(
     val title: String,
     val description: String,
-    val deadline: Instant,
+    val deadline: Instant?,
     val status: TodoStatus,
     val publishAt: Instant? = null,
     val categoryId: Uuid? = null,
@@ -19,12 +19,13 @@ data class Todo(
     val immediateSource: TodoTemplateSource? = null,
 ) {
     init {
-        require(publishAt == null || publishAt < deadline) { "Publication must precede the deadline" }
+        require(deadline != null || !deadlineAtEndOfDay) { "End of day requires a deadline" }
+        require(deadline == null || publishAt == null || publishAt < deadline) { "Publication must precede the deadline" }
     }
 
     fun isPublishedAt(now: Instant): Boolean = publishAt == null || publishAt <= now
 
-    fun isOverdueAt(now: Instant): Boolean = status == TodoStatus.INCOMPLETE && now >= deadline
+    fun isOverdueAt(now: Instant): Boolean = status == TodoStatus.INCOMPLETE && deadline != null && now >= deadline
 }
 
 enum class TodoStatus {

@@ -33,7 +33,8 @@ class WorkspaceSessionsTest {
     private val b = Uuid.random()
     private fun verified(id: Uuid, token: String = "test") =
         VerifiedConnection(Connection.parse("https://calendar.example", token), id)
-    private val todo = Todo("离线", "", Instant.parse("2026-12-15T12:00:00Z"), TodoStatus.INCOMPLETE)
+    private val now = Instant.parse("2026-12-15T12:00:00Z")
+    private val todo = Todo("离线", "", now, TodoStatus.INCOMPLETE)
 
     @Test
     fun firstBindingRotationAndReturningToOriginalWorkspaceRetainOfflineQueue() {
@@ -88,7 +89,7 @@ class WorkspaceSessionsTest {
     fun switchingAwayAndBackRestoresTheConflictAndTheOriginalCursor() {
         val first = restart().apply(verified(a))
         val id = first.core.saveTodo(todo)
-        val cloud = VersionedRecord(id, 1, todo.deadline, RecordValue.Todo(todo.copy(title = "云端")))
+        val cloud = VersionedRecord(id, 1, now, RecordValue.Todo(todo.copy(title = "云端", deadline = null)))
         first.core.synchronize(a) { SyncResponse(a, 1, listOf(cloud), OperationResult.Conflict) }
         val conflict = first.core.conflicts.single()
         assertEquals(1, first.preview(verified(b))?.summary?.conflictCount)

@@ -37,6 +37,39 @@ class AgendaTest {
     private val workspaceId = kotlin.uuid.Uuid.random()
 
     @Test
+    fun undatedTodosAppearAfterDatedTodosOnlyOncePublishedAndStillIncomplete() {
+        var now = Instant.parse("2026-12-31T15:00:00Z")
+        val core = LiteTodoListCore(clock = object : Clock { override fun now() = now })
+        val zone = TimeZone.of("Asia/Shanghai")
+        val work = core.createCategory("工作", 210)
+        val undated = Todo("整理", "", null, TodoStatus.INCOMPLETE, categoryId = work)
+        val id = core.saveTodo(undated)
+        core.saveTodo(undated.copy(title = "定时", publishAt = now + 1.hours, categoryId = null))
+        core.saveTodo(undated.copy(title = "已取消", status = TodoStatus.SKIPPED))
+        core.saveTodo(undated.copy(title = "有期限", deadline = now + 2.hours))
+        fun agenda(range: RangeOption) = core.agenda(HomeFilters(todos = HomeRange(range)), CalendarSelection(), now, zone)
+
+        val all = agenda(RangeOption.ALL)
+        assertEquals("有期限", all.todos.first().title)
+        assertEquals(listOf("有期限"), all.upcomingTodos.map { it.title })
+        assertTrue(all.todayTodos.isEmpty())
+        assertTrue(all.overdueTodos.isEmpty())
+        val active = all.undatedTodos.single()
+        assertEquals(id.toString(), active.id)
+        assertTrue(active.deadlineDate(zone) == null)
+        assertTrue(!active.endsDisplayDay(zone))
+        assertEquals(all.undatedTodos, agenda(RangeOption.TODAY).undatedTodos)
+
+        now += 1.hours
+        val nextDay = agenda(RangeOption.TODAY)
+        assertEquals(listOf("整理", "定时"), nextDay.undatedTodos.map { it.title })
+        assertEquals(listOf(active), nextDay.filteredByCategory(setOf(work)).undatedTodos)
+        assertEquals(listOf("有期限"), nextDay.todayTodos.map { it.title })
+        core.setTodoStatus(id, TodoStatus.COMPLETED)
+        assertEquals(listOf("定时"), agenda(RangeOption.ALL).undatedTodos.map { it.title })
+    }
+
+    @Test
     fun restoreMenuCoversUnpublishedStandaloneTodosWithoutUnlockingScheduledOccurrences() {
         val now = Instant.parse("2026-12-09T09:00:00Z")
         val task = Todo("报告", "", now + 2.hours, TodoStatus.COMPLETED, now + 1.hours).asCalendarTodo("task")
@@ -114,9 +147,10 @@ class AgendaTest {
         assertTrue(!todo.endsDisplayDay(shanghai))
         assertTrue(!todo.copy(deadlineAtEndOfDay = false).endsDisplayDay(ny))
         for (end in listOf("2026-03-09T04:00:00Z", "2026-11-02T05:00:00Z", "2027-01-01T05:00:00Z")) {
-            val boundary = todo.copy(deadline = Instant.parse(end))
+            val instant = Instant.parse(end)
+            val boundary = todo.copy(deadline = instant)
             assertTrue(boundary.endsDisplayDay(ny))
-            assertTrue(boundary.isOverdueAt(boundary.deadline))
+            assertTrue(boundary.isOverdueAt(instant))
         }
     }
 

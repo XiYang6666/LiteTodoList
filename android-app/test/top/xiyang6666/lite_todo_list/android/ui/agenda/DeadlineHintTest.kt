@@ -18,6 +18,19 @@ class DeadlineHintTest {
     private val midnight = CalendarTodo("1", "报告", Instant.parse("2026-12-31T16:00:00Z"), TodoStatus.INCOMPLETE)
 
     @Test
+    fun noDeadlineHasALabelButNoCountdown() {
+        val undated = midnight.copy(deadline = null)
+        assertEquals("无截止时间", undated.deadlineLabel(agenda, compact = true))
+        assertEquals("无截止时间", undated.deadlineLabel(agenda))
+        assertNull(undated.deadlineHint(agenda))
+        assertNull(undated.undatedPublicationLabel(agenda))
+        assertNull(midnight.copy(publishAt = now).undatedPublicationLabel(agenda))
+        assertEquals("12月31日 23:55 发布", undated.copy(publishAt = now).undatedPublicationLabel(agenda))
+        assertEquals("2027年1月1日 00:00 发布",
+            undated.copy(publishAt = midnight.deadline).undatedPublicationLabel(agenda))
+    }
+
+    @Test
     fun compactDeadlineKeepsYearAtRolloverAndFullDateInDetails() {
         val end = midnight.copy(deadlineAtEndOfDay = true)
         assertEquals("12月31日 当天结束", end.deadlineLabel(agenda, compact = true))

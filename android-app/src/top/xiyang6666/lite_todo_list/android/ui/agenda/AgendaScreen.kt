@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.time.Clock
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import top.xiyang6666.lite_todo_list.android.R
 import top.xiyang6666.lite_todo_list.android.agenda.*
@@ -382,7 +383,7 @@ private fun AgendaContent(state: AgendaUiState, actions: AgendaViewModel) {
                     color = if (todo.isOverdueAt(agenda.now)) MaterialTheme.colorScheme.error else LocalContentColor.current)
                 CategoryLabel(todo.categoryId, maxLines = Int.MAX_VALUE)
                 todo.publishAt?.let { Text("发布时间  ${it.label(agenda)}") }
-                Text("截止时间  ${todo.deadlineLabel(agenda)}")
+                Text(if (todo.deadline == null) NO_DEADLINE_LABEL else "截止时间  ${todo.deadlineLabel(agenda)}")
                 HorizontalDivider()
                 TodoSourceDetails(todo, agenda) { templateId ->
                     returnTodoId = todo.id
@@ -600,6 +601,10 @@ private fun LazyListScope.homePage(
             EventRow(it, agenda, withDate = true) { open("eventDetail", it.eventId.toString()) }
         }
     }
+    if (agenda.undatedTodos.isNotEmpty()) {
+        todoEntries(agenda.undatedTodos, agenda, actions, open, headerKey = "undated", showDeadline = false,
+            header = { SectionHeader("无截止时间的待办") })
+    }
 }
 
 private fun LazyListScope.todosPage(
@@ -644,11 +649,12 @@ private fun LazyListScope.todoEntries(
     empty: String = "暂无待办",
     headerKey: String = "todos",
     highlight: Boolean = false,
+    showDeadline: Boolean = true,
     header: (@Composable () -> Unit)? = null,
 ) {
     if (todos.isEmpty()) item(key = "empty") { AgendaListBlock(agendaItemMotion()) { EmptyLine(empty) } }
     groupedAgendaRows(todos, { it.id }, header, highlight, headerKey) { todo ->
-        TodoRow(todo, agenda, actions::setTodoStatus, onOpen = { open("todoDetail", todo.id) },
+        TodoRow(todo, agenda, actions::setTodoStatus, showDeadline, onOpen = { open("todoDetail", todo.id) },
             controls = { TodoMenu(todo, agenda, actions, open) })
     }
 }
@@ -864,13 +870,15 @@ private fun TodoRow(
     todo: CalendarTodo,
     agenda: Agenda,
     onStatusChange: (CalendarTodo, TodoStatus) -> Unit,
+    showDeadline: Boolean,
     onOpen: () -> Unit,
     controls: @Composable () -> Unit,
 ) {
     val completed = todo.status == TodoStatus.COMPLETED
     val published = todo.isPublishedAt(agenda.now)
     val overdue = todo.isOverdueAt(agenda.now)
-    val deadline = todo.deadlineLabel(agenda, compact = true)
+    val publication = todo.undatedPublicationLabel(agenda)
+    val timeLabel = if (showDeadline) todo.deadlineLabel(agenda, compact = true) else publication
     val status = todo.statusLabel(agenda)
     Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -886,7 +894,7 @@ private fun TodoRow(
             Text(todo.title, style = MaterialTheme.typography.bodyLarge, color = titleColor,
                 textDecoration = if (completed) TextDecoration.LineThrough else null)
             CategoryLabel(todo.categoryId, maxLines = Int.MAX_VALUE)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (timeLabel != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     val icon = when {
                         todo.isTemplateOccurrence -> R.drawable.ic_repeat
@@ -895,8 +903,10 @@ private fun TodoRow(
                     }
                     if (icon != null) Icon(painterResource(icon), todo.sourceLabel(), Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
-                    Text(deadline, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(timeLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (showDeadline && publication != null) Text(publication, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (status != null) Text(status, style = MaterialTheme.typography.bodyMedium,
                     color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -915,7 +925,8 @@ private fun CalendarTodo.statusLabel(agenda: Agenda): String? = when {
 
 internal fun CalendarTodo.deadlineHint(agenda: Agenda): String? {
     if (status != TodoStatus.INCOMPLETE || !isPublishedAt(agenda.now)) return null
-    val days = deadlineDate(agenda.zone).toEpochDays() - agenda.today.toEpochDays()
+    val date = deadlineDate(agenda.zone) ?: return null
+    val days = date.toEpochDays() - agenda.today.toEpochDays()
     return when {
         days < 0 -> "已逾期 ${-days} 天"
         isOverdueAt(agenda.now) -> "已逾期"
@@ -925,10 +936,20 @@ internal fun CalendarTodo.deadlineHint(agenda: Agenda): String? {
     }
 }
 
+private fun LocalDate.todoDayLabel(agenda: Agenda, compact: Boolean): String =
+    if (compact && year == agenda.today.year) "${month.ordinal + 1}月${day}日" else shortLabel()
+
+internal fun CalendarTodo.undatedPublicationLabel(agenda: Agenda): String? {
+    if (deadline != null) return null
+    val local = publishAt?.toLocalDateTime(agenda.zone) ?: return null
+    return "${local.date.todoDayLabel(agenda, compact = true)} ${local.time.shortLabel(minutePrecision = true)} 发布"
+}
+
 internal fun CalendarTodo.deadlineLabel(agenda: Agenda, compact: Boolean = false): String {
-    val date = deadlineDate(agenda.zone)
-    val day = if (compact && date.year == agenda.today.year) "${date.month.ordinal + 1}月${date.day}日" else date.shortLabel()
-    val time = if (endsDisplayDay(agenda.zone)) "当天结束" else deadline.toLocalDateTime(agenda.zone).time.shortLabel(compact).substringBefore('.')
+    val date = deadlineDate(agenda.zone) ?: return NO_DEADLINE_LABEL
+    val day = date.todoDayLabel(agenda, compact)
+    val time = if (endsDisplayDay(agenda.zone)) "当天结束"
+        else checkNotNull(deadline).toLocalDateTime(agenda.zone).time.shortLabel(compact).substringBefore('.')
     return "$day $time"
 }
 

@@ -105,6 +105,44 @@ class CalendarServerTest {
     }
 
     @Test
+    fun clearingDeadlineSyncsAndLeavesOnlyThePublicationInCalendarSnapshots() = testApplication {
+        val server = SyncServer(MemoryStateStore(ServerState()))
+        application { calendarServer(server) { "account" } }
+        val workspaceId = server.workspace("account").workspaceId
+        val id = Uuid.random()
+        val published = Instant.parse("2026-12-31T16:00:00Z")
+        val dated = Todo("Read", "", Instant.parse("2027-01-02T04:00:00Z"), TodoStatus.INCOMPLETE, published)
+        suspend fun sync(todo: Todo, version: Long?): SyncResponse {
+            val operation = SyncOperation(Uuid.random(), id, version, RecordValue.Todo(todo))
+            val response = client.post(SYNC_PATH) {
+                bearerAuth("token")
+                contentType(ContentType.Application.Json)
+                setBody(Json.encodeToString(SyncRequest(workspaceId, null, operation)))
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+            return Json.decodeFromString(response.bodyAsText())
+        }
+        suspend fun snapshot(date: String): CalendarSnapshot {
+            val response = client.get("$SNAPSHOT_PATH?from=$date&to=$date&zone=Asia/Shanghai") { bearerAuth("token") }
+            assertEquals(HttpStatusCode.OK, response.status)
+            return Json.decodeFromString(response.bodyAsText())
+        }
+
+        assertEquals(OperationResult.Applied(1), sync(dated, null).result)
+        val undated = dated.copy(deadline = null)
+        assertEquals(RecordValue.Todo(undated), sync(undated, 1).records.single().value)
+        assertEquals(OperationResult.Conflict, sync(dated, 1).result)
+        assertTrue(snapshot("2026-12-31").todos.isEmpty())
+        val entry = snapshot("2027-01-01").todos.single()
+        assertEquals(published, entry.publishAt)
+        assertEquals(null, entry.deadline)
+        assertTrue(snapshot("2027-01-02").todos.isEmpty())
+        val immediate = undated.copy(publishAt = null)
+        assertEquals(RecordValue.Todo(immediate), sync(immediate, 2).records.single().value)
+        assertTrue(snapshot("2027-01-01").todos.isEmpty())
+    }
+
+    @Test
     @Suppress("DestructuringDeclaration")
     fun syncsCalendarDeadlinesAndFindsThemInADayEndSnapshot() = testApplication {
         application {

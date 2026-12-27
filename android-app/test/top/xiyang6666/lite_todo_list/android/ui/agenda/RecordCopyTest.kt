@@ -68,6 +68,20 @@ class RecordCopyTest {
     }
 
     @Test
+    fun removingAndRestoringADayEndKeepsTheUndatedCopyIndependent() {
+        val dated = Todo("报告", "", Instant.parse("2026-12-15T00:00:00Z"), TodoStatus.INCOMPLETE, deadlineAtEndOfDay = true)
+        val id = core.saveTodo(dated)
+        val key = id.toString()
+        val noDeadline = dated.copy(deadline = null, deadlineAtEndOfDay = false)
+        assertIs<EditResult.Saved>(core.saveEdited(id, agenda().recordFor("todo", key), RecordEdit.Task(noDeadline)))
+        val copy = duplicate("todo", key) { RecordEdit.Task((it as RecordValue.Todo).todo) }
+        assertIs<EditResult.Saved>(core.saveEdited(id, agenda().recordFor("todo", key), RecordEdit.Task(dated)))
+        assertEquals(RecordValue.Todo(noDeadline), agenda().recordFor("todo", copy))
+        assertEquals(copy, agenda().undatedTodos.single().id)
+        assertEquals(key, agenda().todayTodos.single().id)
+    }
+
+    @Test
     fun completedTodoBecomesIndependentIncompleteTodo() {
         val todo = Todo("原待办", "说明", now + 2.hours, TodoStatus.COMPLETED, now)
         val id = core.saveTodo(todo)

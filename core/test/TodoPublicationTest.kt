@@ -44,13 +44,30 @@ class TodoPublicationTest {
         assertEquals(listOf(oldTodo), core.publishedManualTodos().map { it.item })
         assertEquals(id, core.scheduledManualTodos().single().meta.id)
         assertFailsWith<IllegalArgumentException> { core.setTodoStatus(id, TodoStatus.COMPLETED) }
-        assertFailsWith<IllegalArgumentException> { scheduled.copy(publishAt = scheduled.deadline) }
+        val deadline = checkNotNull(scheduled.deadline)
+        assertFailsWith<IllegalArgumentException> { scheduled.copy(publishAt = deadline) }
 
         clock.instant = publishAt
         assertEquals(setOf(oldTodo, scheduled), core.publishedManualTodos().map { it.item }.toSet())
         assertTrue(core.scheduledManualTodos().isEmpty())
-        assertTrue(scheduled.isOverdueAt(scheduled.deadline))
-        assertTrue(!scheduled.copy(status = TodoStatus.COMPLETED).isOverdueAt(scheduled.deadline))
+        assertTrue(scheduled.isOverdueAt(deadline))
+        assertTrue(!scheduled.copy(status = TodoStatus.COMPLETED).isOverdueAt(deadline))
+    }
+
+    @Test
+    fun noDeadlineAllowsScheduledPublicationButNeverBecomesOverdue() {
+        val core = LiteTodoListCore(clock = clock)
+        val publishAt = clock.now() + 1.hours
+        val todo = Todo("Read", "", null, TodoStatus.INCOMPLETE, publishAt)
+        assertFailsWith<IllegalArgumentException> { todo.copy(deadlineAtEndOfDay = true) }
+        val id = core.saveTodo(todo)
+        assertEquals(todo, core.scheduledManualTodos().single().item)
+        assertFailsWith<IllegalArgumentException> { core.setTodoStatus(id, TodoStatus.COMPLETED) }
+        clock.instant = publishAt
+        assertEquals(todo, core.publishedManualTodos().single().item)
+        assertTrue(!todo.isOverdueAt(publishAt + 10000.hours))
+        core.setTodoStatus(id, TodoStatus.COMPLETED)
+        assertEquals(todo.copy(status = TodoStatus.COMPLETED), core.todoList.single().item)
     }
 
     @Test

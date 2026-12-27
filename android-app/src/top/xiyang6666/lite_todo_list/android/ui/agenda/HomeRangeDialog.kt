@@ -44,7 +44,7 @@ internal fun HomeRangeDialog(
         onDismissRequest = close,
         title = { Text(if (allowAll) stringResource(R.string.todo_range) else stringResource(R.string.event_range)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (allowAll) "今天和逾期的待办始终显示。" else "今天的事件始终显示。",
+            Text(if (allowAll) "今日截止、已逾期和无截止时间的待办始终显示。" else "今天的事件始终显示。",
                 style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (choice in options) FilterChip(option == choice, { option = choice },

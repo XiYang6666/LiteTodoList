@@ -57,14 +57,18 @@ data class CalendarEvent(
 data class CalendarTodo(
     val id: String,
     val title: String,
-    val deadline: Instant,
+    val deadline: Instant?,
     val status: TodoStatus,
     val publishAt: Instant? = null,
     val description: String = "",
     val deadlineAtEndOfDay: Boolean = false,
     val categoryId: Uuid? = null,
     val immediateSource: TodoTemplateSource? = null,
-)
+) {
+    companion object {
+        val byDeadline = compareBy<CalendarTodo>({ it.deadline == null }, { it.deadline ?: it.publishAt }, { it.id })
+    }
+}
 
 /** Projects one account's current protocol records into a device calendar snapshot. */
 @Suppress("DestructuringDeclaration")
@@ -124,7 +128,7 @@ internal fun projectCalendarSnapshot(
     return CalendarSnapshot(
         dates.start, dates.endInclusive, displayZone.id, generatedAt,
         events.sortedWith(eventOrder).map { it.copy(categoryId = it.categoryId?.takeIf(categories::containsKey)) },
-        todos.values.sortedWith(compareBy({ it.deadline }, { it.id }))
+        todos.values.sortedWith(CalendarTodo.byDeadline)
             .map { it.copy(categoryId = it.categoryId?.takeIf(categories::containsKey)) },
         orderedCategoryIds(categories, order.orEmpty()).map { id ->
             val category = categories.getValue(id)
@@ -153,8 +157,10 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
     private val endExclusive = dates.endInclusive.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
 
     fun includes(todo: Todo): Boolean {
-        val due = if (todo.deadlineAtEndOfDay) todo.deadline - 1.nanoseconds else todo.deadline
-        return due in start..<endExclusive || todo.publishAt?.let { it in start..<endExclusive } == true
+        if (todo.publishAt?.let { it in start..<endExclusive } == true) return true
+        val deadline = todo.deadline ?: return false
+        val due = if (todo.deadlineAtEndOfDay) deadline - 1.nanoseconds else deadline
+        return due in start..<endExclusive
     }
 
     fun events(eventId: Uuid, event: Event, resolver: EventResolver): List<CalendarEvent> {
@@ -186,6 +192,7 @@ private class CalendarWindow(private val dates: LocalDateRange, private val zone
             // Expand publication and deadline windows separately so a long deadline interval stays bounded.
             val publicationDates = sourceDates(templateZone)
             val deadlineDates = when (val rule = template.deadlineRule) {
+                DeadlineRule.None -> null
                 is DeadlineRule.Elapsed -> sourceDates(templateZone, rule.duration)
                 is DeadlineRule.Calendar -> rule.publicationDatesFor(publicationDates)
             }

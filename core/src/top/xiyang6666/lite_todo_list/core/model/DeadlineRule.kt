@@ -21,6 +21,10 @@ import kotlin.time.Instant
 @Serializable
 sealed interface DeadlineRule {
     @Serializable
+    @SerialName("none")
+    data object None : DeadlineRule
+
+    @Serializable
     @SerialName("elapsed")
     data class Elapsed(val duration: Duration) : DeadlineRule {
         init { require(duration.isFinite() && duration > Duration.ZERO) }
@@ -93,13 +97,14 @@ sealed interface DeadlineRule {
     }
 
     fun resolve(publishAt: Instant, zone: TimeZone): DeadlineResolution = when (this) {
+        None -> DeadlineResolution.Resolved(null)
         is Elapsed -> resolvedAfter(publishAt, publishAt + duration)
         is Calendar -> resolveCalendar(publishAt, zone)
     }
 }
 
 sealed interface DeadlineResolution {
-    data class Resolved(val deadline: Instant, val atEndOfDay: Boolean = false) : DeadlineResolution
+    data class Resolved(val deadline: Instant?, val atEndOfDay: Boolean = false) : DeadlineResolution
 
     enum class Failure : DeadlineResolution {
         MISSING_DATE, UNAVAILABLE_LOCAL_TIME, NOT_AFTER_PUBLICATION, OUT_OF_RANGE,

@@ -4,6 +4,7 @@ import top.xiyang6666.lite_todo_list.android.R
 import androidx.compose.ui.res.stringResource
 import top.xiyang6666.lite_todo_list.android.ui.components.weekdays
 import top.xiyang6666.lite_todo_list.android.ui.components.FieldVisibility
+import top.xiyang6666.lite_todo_list.android.ui.components.NO_DEADLINE_LABEL
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
 
 internal enum class DeadlineKind(val label: String, val example: String, val offsetLabel: String? = null) {
+    NONE(NO_DEADLINE_LABEL, "发布后不会逾期"),
     ELAPSED("发布后经过指定时长", "发布 1 小时 30 分钟后"),
     AFTER_DAYS("发布后按天数计算", "发布 3 天后", "几天后（0 表示当天）"),
     IN_WEEK("按周选星期几", "两周后的周五", "几周后（0 表示本周）"),
@@ -68,6 +70,7 @@ internal data class DeadlineDraft(
         fun period(zero: String, unit: String) = if (offset.toIntOrNull() == 0) "发布$zero" else "发布 $offset ${unit}后"
         val nthWeekday = "第 $ordinal 个${weekdays[weekday.ordinal]}"
         val schedule = when (kind) {
+            DeadlineKind.NONE -> return NO_DEADLINE_LABEL
             DeadlineKind.ELAPSED -> return "发布后 ${durationLabel(hours, minutes)}"
             DeadlineKind.AFTER_DAYS -> period("当天", "天")
             DeadlineKind.IN_WEEK -> "${period("当周", "周")} · ${weekdays[weekday.ordinal]}"
@@ -80,6 +83,7 @@ internal data class DeadlineDraft(
     }
 
     fun toRule(): DeadlineRule {
+        if (kind == DeadlineKind.NONE) return DeadlineRule.None
         if (kind == DeadlineKind.ELAPSED) {
             val input = DurationInput(hours, minutes)
             input.error?.let { throw IllegalArgumentException(it) }
@@ -89,7 +93,7 @@ internal data class DeadlineDraft(
         require(amount != null && amount >= 0) { "偏移量必须是大于或等于 0 的整数" }
         val cutoff = if (endOfDay) null else parseCutoff()
         return when (kind) {
-            DeadlineKind.ELAPSED -> error("Elapsed deadlines are handled before calendar rules")
+            DeadlineKind.NONE, DeadlineKind.ELAPSED -> error("Expected a calendar rule")
             DeadlineKind.AFTER_DAYS -> DeadlineRule.AfterDays(amount, cutoff)
             DeadlineKind.IN_WEEK -> DeadlineRule.WeekdayInWeek(amount, weekday, cutoff)
             DeadlineKind.DAY_IN_MONTH -> DeadlineRule.DayInMonth(amount, dayOfMonth(), cutoff)
@@ -115,6 +119,7 @@ internal data class DeadlineDraft(
         fun from(rule: DeadlineRule?): DeadlineDraft {
             val draft = when (rule) {
                 null -> DeadlineDraft()
+                DeadlineRule.None -> DeadlineDraft(DeadlineKind.NONE)
                 is DeadlineRule.Elapsed -> DeadlineDraft(
                     hours = rule.duration.inWholeHours.toString(),
                     minutes = (rule.duration.inWholeMinutes % 60).toString(),
@@ -158,6 +163,7 @@ internal fun DeadlineFields(draft: DeadlineDraft, update: (DeadlineDraft) -> Uni
     ChoiceDropdown(stringResource(R.string.deadline_rule), DeadlineKind.entries, draft.kind, { it.label }, { it.example }) {
         update(draft.copy(kind = it))
     }
+    if (draft.kind == DeadlineKind.NONE) return
     if (draft.kind == DeadlineKind.ELAPSED) {
         DurationField(draft.hours, draft.minutes) { hours, minutes ->
             update(draft.copy(hours = hours, minutes = minutes))
@@ -241,10 +247,13 @@ private fun PreviewRow(preview: TodoDeadlinePreview, zone: TimeZone) {
         Text("发布 · ${preview.publishAt.labelIn(zone)}", style = MaterialTheme.typography.bodyMedium)
         when (val due = preview.resolution) {
             is DeadlineResolution.Resolved -> {
-                val label = if (due.atEndOfDay) {
-                    "${(due.deadline - 1.nanoseconds).toLocalDateTime(zone).date.shortLabel()} 当天结束"
-                } else due.deadline.labelIn(zone)
-                Text("截止 · $label", style = MaterialTheme.typography.bodyMedium,
+                val deadline = due.deadline
+                val label = when {
+                    deadline == null -> NO_DEADLINE_LABEL
+                    due.atEndOfDay -> "截止 · ${(deadline - 1.nanoseconds).toLocalDateTime(zone).date.shortLabel()} 当天结束"
+                    else -> "截止 · ${deadline.labelIn(zone)}"
+                }
+                Text(label, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             is DeadlineResolution.Failure -> Text("无法生成 · ${due.message()}", color = MaterialTheme.colorScheme.error)
