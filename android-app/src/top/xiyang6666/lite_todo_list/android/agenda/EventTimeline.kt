@@ -16,6 +16,7 @@ import top.xiyang6666.lite_todo_list.core.record.EventResolver
 import top.xiyang6666.lite_todo_list.core.record.ResolvedEvent
 import top.xiyang6666.lite_todo_list.core.record.ResolvedEventRule
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 internal enum class EventStatus(val label: String) {
     INVALID("规则异常"), ACTIVE("进行中"), UPCOMING("待开始"), ENDED("已结束")
@@ -40,6 +41,13 @@ internal data class EventTiming(
 )
 
 internal data class ScheduledEvent(val entry: LiteTodoListCore.Item<Event>, val timing: EventTiming)
+
+internal data class EventList(val entries: List<ScheduledEvent>, val hasEvents: Boolean)
+
+internal fun Agenda.eventList(filter: EventFilter, categoryIds: Set<Uuid?>): EventList {
+    val entries = filteredByCategory(categoryIds).scheduledEvents.filter { filter.matches(it.timing.status) }
+    return EventList(entries, hasEvents = eventDefinitions.isNotEmpty())
+}
 
 private val timingOrder = compareBy<EventTiming> { it.status }
     .thenBy { if (it.status != EventStatus.ENDED) it.time else null }

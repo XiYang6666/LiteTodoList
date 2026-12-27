@@ -100,6 +100,26 @@ class EventTimelineTest {
     }
 
     @Test
+    fun eventListDistinguishesNoEventsFromNoMatches() {
+        val core = LiteTodoListCore(clock = object : Clock { override fun now() = now })
+        val work = core.createCategory("工作", 210)
+        val study = core.createCategory("学习", 90)
+        fun agenda() = core.agenda(HomeFilters(), CalendarSelection(), now, zone)
+        assertTrue(!agenda().eventList(EventFilter.ALL, emptySet()).hasEvents)
+        core.saveEvent(Event("会议", "", listOf(EventRule.Once(day, slots(8))), zone.id, work))
+        val all = agenda()
+        for (list in listOf(
+            all.eventList(EventFilter.ALL, setOf(study)),
+            all.eventList(EventFilter.OPEN, emptySet()),
+            all.eventList(EventFilter.ACTIVE, setOf(study)),
+        )) {
+            assertTrue(list.entries.isEmpty())
+            assertTrue(list.hasEvents)
+        }
+        assertEquals("会议", all.eventList(EventFilter.ENDED, setOf(work)).entries.single().entry.item.title)
+    }
+
+    @Test
     fun statusFiltersCombineWithCategoryAndKeepChronologicalOrder() {
         val core = LiteTodoListCore(clock = object : Clock { override fun now() = now })
         val category = core.createCategory("工作", 210)
@@ -107,9 +127,8 @@ class EventTimelineTest {
             core.saveEvent(Event("$hour", "", listOf(EventRule.Once(day, slots(hour))), zone.id, category))
         }
         core.saveEvent(Event("其他", "", listOf(EventRule.Once(day))))
-        val agenda = core.agenda(HomeFilters(), CalendarSelection(), now, zone).filteredByCategory(setOf(category))
-        fun titles(filter: EventFilter) = agenda.scheduledEvents.filter { filter.matches(it.timing.status) }
-            .map { it.entry.item.title }
+        val agenda = core.agenda(HomeFilters(), CalendarSelection(), now, zone)
+        fun titles(filter: EventFilter) = agenda.eventList(filter, setOf(category)).entries.map { it.entry.item.title }
         assertEquals(listOf("10", "12", "15", "9", "8"), titles(EventFilter.ALL))
         assertEquals(listOf("10", "12", "15"), titles(EventFilter.OPEN))
         assertEquals(listOf("10"), titles(EventFilter.ACTIVE))

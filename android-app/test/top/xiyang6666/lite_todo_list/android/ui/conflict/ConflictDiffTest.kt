@@ -38,6 +38,20 @@ class ConflictDiffTest {
     }
 
     @Test
+    fun sourceIdsAreTextEvenWhenTemplateNamesMatchAndCategoryIdsRemainTyped() {
+        val template = Uuid.random()
+        val other = Uuid.random()
+        val todo = Todo("报告", "", Instant.parse("2026-12-13T05:00:00Z"), TodoStatus.INCOMPLETE)
+        fun record(id: Uuid) = RecordValue.Todo(todo.copy(
+            categoryId = id, immediateSource = TodoTemplateSource(id, "同名模板")
+        ))
+        val changes = differences(record(template), record(other)).filter { it.changed }
+        assertEquals(Difference("来源模板 ID", template.toString(), other.toString()), changes.first())
+        assertEquals(Difference("分类", template, other), changes.last())
+        assertNull(differences(record(template), RecordValue.Todo(todo)).single { it.label == "来源模板 ID" }.remote)
+    }
+
+    @Test
     fun referenceIdentityAndOrderingAreComparedBeforeFormatting() {
         val a = Uuid.random()
         val b = Uuid.random()

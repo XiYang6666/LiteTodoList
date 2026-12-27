@@ -31,7 +31,7 @@ import kotlinx.serialization.json.Json
 import top.xiyang6666.lite_todo_list.android.R
 import top.xiyang6666.lite_todo_list.android.ui.agenda.NotePreview
 import top.xiyang6666.lite_todo_list.android.agenda.Agenda
-import top.xiyang6666.lite_todo_list.android.agenda.EventFilter
+import top.xiyang6666.lite_todo_list.android.agenda.EventList
 import top.xiyang6666.lite_todo_list.android.agenda.EventStatus
 import top.xiyang6666.lite_todo_list.android.agenda.EventTiming
 import top.xiyang6666.lite_todo_list.android.calendar.END_OF_DAY_TIME
@@ -77,14 +77,13 @@ private fun EventTiming.summary(agenda: Agenda): String {
     }
 }
 
-internal fun LazyListScope.eventsPage(agenda: Agenda, filter: EventFilter, open: (String, String?) -> Unit) {
-    val entries = agenda.scheduledEvents.filter { filter.matches(it.timing.status) }
-    if (entries.isEmpty()) item(key = "empty") {
+internal fun LazyListScope.eventsPage(agenda: Agenda, events: EventList, open: (String, String?) -> Unit) {
+    if (events.entries.isEmpty()) item(key = "empty") {
         AgendaListBlock(agendaItemMotion()) {
-            EmptyLine(if (agenda.eventDefinitions.isEmpty()) stringResource(R.string.empty_events) else "没有符合当前筛选条件的事件")
+            EmptyLine(if (events.hasEvents) "没有符合当前筛选条件的事件" else stringResource(R.string.empty_events))
         }
     }
-    groupedAgendaRows(entries, key = { it.entry.meta.id.toString() }) { row ->
+    groupedAgendaRows(events.entries, key = { it.entry.meta.id.toString() }) { row ->
         val event = row.entry.item
         val id = row.entry.meta.id.toString()
         val status = row.timing.status

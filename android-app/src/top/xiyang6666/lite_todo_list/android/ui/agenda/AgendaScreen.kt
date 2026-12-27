@@ -530,15 +530,15 @@ private fun AgendaList(
             CategoryBar(actions, categoryFilter.ids, false, categoryFilter.toggle)
             Spacer(Modifier.height(8.dp))
         }
-        val filtered = agenda.filteredByCategory(categoryFilter?.ids.orEmpty())
+        val categoryIds = categoryFilter?.ids.orEmpty()
         when (view) {
             TodoView.TRASH -> trashPage(agenda, actions)
             TodoView.OVERDUE -> todoEntries(agenda.overdueTodos, agenda, actions, open, "暂无逾期待办")
             null -> when (destination) {
                 Page.HOME -> homePage(agenda, filters, actions, open, showOverdue)
-                Page.TODOS -> todosPage(filtered, todoFilter, agenda.todos.isEmpty(), actions, open)
-                Page.TEMPLATES -> templatesPage(filtered, templateFilter, agenda.templates.isEmpty(), actions, open)
-                Page.EVENTS -> eventsPage(filtered, eventFilter, open)
+                Page.TODOS -> todosPage(agenda.filteredByCategory(categoryIds), todoFilter, agenda.todos.isEmpty(), actions, open)
+                Page.TEMPLATES -> templatesPage(agenda.filteredByCategory(categoryIds), templateFilter, agenda.templates.isEmpty(), actions, open)
+                Page.EVENTS -> eventsPage(agenda, agenda.eventList(eventFilter, categoryIds), open)
                 Page.CALENDAR -> Unit
             }
         }
