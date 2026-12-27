@@ -280,7 +280,7 @@ internal fun EventRuleSummary(rule: EventRule, resolver: EventResolver, showCond
         if (recurrence == null) EditorError("重复规则不可用")
         else {
             RecurrenceSummary(recurrence, showConditions)
-            if (showConditions) IntervalHint(recurrence, resolver.baseDates(rule.dateRange)?.start)
+            if (showConditions) IntervalHint(recurrence, rule.intervalAnchor ?: resolver.baseDates(rule.dateRange)?.start)
         }
         LinkedFieldLabel(rule.recurrence, resolver, TimeKind.REPEAT)
     }
@@ -292,7 +292,7 @@ internal fun IntervalHint(recurrence: Recurrence?, start: LocalDate?) {
     if (start != null && recurrence?.conditionGroups?.any { group ->
             group.conditions.any { it.selector is DateSelector.Every }
         } == true) {
-        Text("间隔重复从规则开始日期 ${start.shortLabel()} 起算。", style = MaterialTheme.typography.bodySmall)
+        Text("间隔重复从 ${start.shortLabel()} 起算。", style = MaterialTheme.typography.bodySmall)
     }
 }
 

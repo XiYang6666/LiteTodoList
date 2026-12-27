@@ -138,7 +138,10 @@ private fun FieldValueText(value: Any?, zone: TimeZone) {
             Text(stringResource(value.typeLabel))
             when (value) {
                 is EventRule.Once -> Text(value.date.shortLabel())
-                is EventRule.Recurring -> FieldValueText(value.dateRange, zone)
+                is EventRule.Recurring -> {
+                    FieldValueText(value.dateRange, zone)
+                    value.intervalAnchor?.let { Text("间隔起算日期 ${it.shortLabel()}") }
+                }
             }
             when (val schedule = value.daySchedule) {
                 EventDaySchedule.AllDay -> Text(stringResource(R.string.rule_all_day))

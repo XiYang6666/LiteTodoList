@@ -79,7 +79,8 @@ sealed interface ResolvedEventRule {
         val anchor: LocalDate = dateRange.start,
     ) : ResolvedEventRule {
         override fun matchingDates(query: LocalDateRange) = recurrence.matchingDates(dateRange, query, anchor)
-        override fun literal() = EventRule.Recurring(dateRange, slots.schedule(), recurrence)
+        override fun literal() = EventRule.Recurring(FieldValue.Literal(dateRange), slots.schedule(),
+            FieldValue.Literal(recurrence), anchor.takeIf { it < dateRange.start })
     }
 }
 
@@ -155,7 +156,7 @@ class EventResolver(library: Map<Uuid, SharedTime> = emptyMap()) : SharedTimeRes
             is EventRule.Recurring -> {
                 val base = baseDates(rule.dateRange) ?: return null
                 ResolvedEventRule.Recurring(rule.dateRange.adjustedDates(base),
-                    recurrence(rule.recurrence) ?: return null, slots, base.start)
+                    recurrence(rule.recurrence) ?: return null, slots, rule.intervalAnchor ?: base.start)
             }
         }
     }

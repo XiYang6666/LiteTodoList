@@ -70,15 +70,18 @@ data class TodoPublicationRule(
     // Only linked fields need a frozen value. Historical publications never consult the live library.
     @Serializable(with = LocalDateRangeSerializer::class) val linkedDates: LocalDateRange? = null,
     val linkedRepeat: Recurrence? = null,
+    val intervalAnchor: LocalDate? = null,
 ) {
     constructor(dateRange: LocalDateRange, recurrence: Recurrence, times: Set<LocalTime>) :
         this(FieldValue.Literal(dateRange), FieldValue.Literal(recurrence), times)
 
     val baseDates get() = (dateRange as? FieldValue.Literal)?.value ?: requireNotNull(linkedDates)
     val dates get() = dateRange.adjustedDates(baseDates)
+    val anchor get() = intervalAnchor ?: baseDates.start
     val repeat get() = recurrence.adjustedRepeat((recurrence as? FieldValue.Literal)?.value ?: requireNotNull(linkedRepeat))
 
     init {
+        require(intervalAnchor == null || (dateRange is FieldValue.Literal && intervalAnchor <= dateRange.value.start))
         require(dateRange !is FieldValue.Literal || !dateRange.value.isEmpty())
         (recurrence as? FieldValue.Literal)?.value?.requireStandalone()
         linkedRepeat?.requireStandalone()
@@ -86,9 +89,12 @@ data class TodoPublicationRule(
         require(times.isNotEmpty()) { "A publication rule needs at least one time" }
     }
 
+    fun literal() = TodoPublicationRule(FieldValue.Literal(dates), FieldValue.Literal(repeat), times,
+        intervalAnchor = anchor.takeIf { it < dates.start })
+
     internal fun publications(dates: LocalDateRange, zone: TimeZone): Sequence<Pair<LocalDate, Instant>> = sequence {
         val orderedTimes = times.sorted()
-        for (date in repeat.matchingDates(this@TodoPublicationRule.dates, dates, baseDates.start)) {
+        for (date in repeat.matchingDates(this@TodoPublicationRule.dates, dates, anchor)) {
             for (time in orderedTimes) {
                 val instant = LocalDateTime(date, time).scheduledInstant(zone) ?: continue
                 yield(date to instant)

@@ -85,7 +85,7 @@ internal fun EventRuleEditor(
         agenda, actions, stringResource(if (adding) R.string.add_event_rule else R.string.edit_event_rule),
         RuleDatesDraft.initial(rule, agenda.resolver, agenda.today), recurring?.dateRange, recurring?.recurrence, close,
         onOnce = { save(EventRule.Once(it, schedule())) },
-        onRecurring = { dates, repeat -> save(EventRule.Recurring(dates, schedule(), repeat)) },
+        onRecurring = { dates, repeat, anchor -> save(EventRule.Recurring(dates, schedule(), repeat, anchor)) },
         onSlots = { target, choices ->
             slots = slots.applySlots(target, choices)
             if (target is PickerTarget.ReplaceSlot) slotRevision++

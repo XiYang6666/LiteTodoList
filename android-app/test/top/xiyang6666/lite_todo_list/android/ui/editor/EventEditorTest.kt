@@ -210,6 +210,24 @@ class EventEditorTest {
     }
 
     @Test
+    fun detachedIntervalAnchorSurvivesEditingUntilUserChangesTheStart() {
+        val start = LocalDate(2026, 12, 30)
+        val from = LocalDate(2026, 12, 31)
+        val dates = from..LocalDate(2027, 1, 3)
+        val draft = RuleDatesDraft.initial(null, EventResolver(), start).selectRecurring().withDates(dates, start)
+        val restored = Json.decodeFromString<RuleDatesDraft>(Json.encodeToString(draft))
+        assertEquals(start, restored.withStart(from.toString()).intervalAnchor)
+        assertNull(restored.withStart("2027-01-01").intervalAnchor)
+        assertNull(restored.withDates(dates).intervalAnchor)
+        val rule = EventRule.Recurring(FieldValue.Literal(dates), EventDaySchedule.AllDay,
+            FieldValue.Literal(Recurrence.Daily), restored.intervalAnchor)
+        assertEquals(start, RuleDatesDraft.initial(rule, EventResolver(), start).intervalAnchor)
+        assertEquals(rule, rule.copySelection(start, true, true, true))
+        assertNull((rule.copySelection(start, false, true, true) as EventRule.Recurring).intervalAnchor)
+        assertNull((rule.copySelection(start, true, true, false) as EventRule.Recurring).intervalAnchor)
+    }
+
+    @Test
     fun sharedChoicesAndEventCopiesFollowDifferentUpdates() {
         val core = LiteTodoListCore()
         val day = LocalDate(2026, 12, 14)

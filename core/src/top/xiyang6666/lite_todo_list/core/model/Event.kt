@@ -58,11 +58,14 @@ sealed interface EventRule {
         val dateRange: FieldValue<@Serializable(with = LocalDateRangeSerializer::class) LocalDateRange>,
         override val daySchedule: EventDaySchedule,
         val recurrence: FieldValue<Recurrence>,
+        /** A detached date range may start later than the original interval sequence. */
+        val intervalAnchor: LocalDate? = null,
     ) : EventRule {
         constructor(dateRange: LocalDateRange, daySchedule: EventDaySchedule, recurrence: Recurrence) :
             this(FieldValue.Literal(dateRange), daySchedule, FieldValue.Literal(recurrence))
 
         init {
+            require(intervalAnchor == null || (dateRange is FieldValue.Literal && intervalAnchor <= dateRange.value.start))
             (recurrence as? FieldValue.Literal)?.value?.requireStandalone()
             require(dateRange !is FieldValue.Literal || !dateRange.value.isEmpty()) { "The rule date range cannot be empty" }
         }

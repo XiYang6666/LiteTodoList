@@ -166,6 +166,7 @@ internal fun EventRule.copySelection(today: LocalDate, dates: Boolean, slots: Bo
             dateRange = if (dates) dateRange else FieldValue.Literal(today..today),
             daySchedule = schedule,
             recurrence = if (repeat) recurrence else FieldValue.Literal(Recurrence.Daily),
+            intervalAnchor = intervalAnchor.takeIf { dates && repeat },
         )
     }
 }

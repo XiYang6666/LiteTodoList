@@ -48,6 +48,24 @@ class ReferenceAdjustmentTest {
     }
 
     @Test
+    fun copyingBoundedSharedDatesKeepsTheOriginalIntervalAfterRoundTrip() {
+        val adjusted = FieldValue.Reference(rangeId, Adjustment.DateRange(day(2), day(10)))
+        val original = EventRule.Recurring(adjusted, EventDaySchedule.AllDay, FieldValue.Literal(base))
+        val copied = resolver.resolve(original)!!.literal()
+        val restored = Json.decodeFromString<EventRule>(Json.encodeToString<EventRule>(copied))
+        val window = day(1)..day(12)
+        val expected = Event("课程", "", listOf(original)).occurrences(window, resolver)
+        assertEquals(listOf(day(4), day(7), day(8), day(9), day(10)), expected.map { it.date })
+        assertEquals(expected, Event("副本", "", listOf(restored)).occurrences(window))
+
+        val publication = resolver.snapshot(TodoPublicationRule(adjusted, FieldValue.Literal(base), setOf(LocalTime(9, 0))))!!
+        val detached = Json.decodeFromString<TodoPublicationRule>(Json.encodeToString(publication.literal()))
+        assertEquals(expected.map { it.date }, detached.publications(window, TimeZone.UTC).map { it.first }.toList())
+        assertEquals(detached, detached.literal())
+        assertEquals(day(1), detached.anchor)
+    }
+
+    @Test
     fun rejectsWrongAdjustmentAndStandaloneBase() {
         val encoded = Json.encodeToString<FieldValue<Recurrence>>(repeat)
         assertFailsWith<IllegalArgumentException> { Json.decodeFromString<FieldValue<DayTimeSlot>>(encoded) }

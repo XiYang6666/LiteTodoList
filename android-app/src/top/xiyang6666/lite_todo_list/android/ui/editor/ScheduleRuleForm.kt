@@ -36,16 +36,24 @@ internal data class RuleDatesDraft(
     val date: LocalDate?,
     val from: String?,
     val through: String?,
+    val intervalAnchor: LocalDate? = null,
 ) {
     companion object {
         fun initial(rule: EventRule?, resolver: EventResolver, today: LocalDate): RuleDatesDraft = when (rule) {
             is EventRule.Recurring -> {
                 val range = resolver.dates(rule.dateRange) ?: (today..today)
-                RuleDatesDraft(true, null, range.start.toString(), range.endInclusive.toString())
+                RuleDatesDraft(true, null, range.start.toString(), range.endInclusive.toString(), rule.intervalAnchor)
             }
             else -> RuleDatesDraft(false, (rule as? EventRule.Once)?.date ?: today, null, null)
         }
     }
+
+    fun withDates(dates: LocalDateRange, anchor: LocalDate? = null) = copy(
+        from = dates.start.toString(), through = dates.endInclusive.toString(),
+        intervalAnchor = anchor?.takeIf { it < dates.start },
+    )
+
+    fun withStart(value: String) = if (value == from) this else copy(from = value, intervalAnchor = null)
 
     fun selectOnce(start: LocalDate) = copy(recurring = false, date = date ?: start)
 
@@ -73,7 +81,7 @@ internal fun ScheduleRuleForm(
     initialDates: RuleDatesDraft, datesField: FieldValue<LocalDateRange>?, repeatField: FieldValue<Recurrence>?,
     close: () -> Unit,
     onOnce: ((LocalDate) -> Unit)? = null,
-    onRecurring: (FieldValue<LocalDateRange>, FieldValue<Recurrence>) -> Unit,
+    onRecurring: (FieldValue<LocalDateRange>, FieldValue<Recurrence>, LocalDate?) -> Unit,
     onSlots: ((PickerTarget.Slots, List<TimeChoice>) -> Unit)? = null,
     timeFields: @Composable TimeFieldsScope.() -> Unit,
 ) {
@@ -120,7 +128,7 @@ internal fun ScheduleRuleForm(
             PickerTarget.DateRange -> {
                 val choice = choices.single()
                 val dates = (choice.time as SharedDateRange).value
-                draft = draft.copy(from = dates.start.toString(), through = dates.endInclusive.toString())
+                draft = draft.withDates(dates)
                 rangeId = choice.id?.toString()
                 if (rangeId == null) {
                     start = null
@@ -161,7 +169,7 @@ internal fun ScheduleRuleForm(
                         val recurrence = repeatId?.let { FieldValue.Reference(Uuid.parse(it), adjustment) } ?: FieldValue.Literal(currentRepeat())
                         require(rangeId == null || range != null) { "日期范围不可用，请更换关联" }
                         require(repeatId == null || pattern != null) { "重复规则不可用，请更换关联" }
-                        onRecurring(dates, recurrence)
+                        onRecurring(dates, recurrence, draft.intervalAnchor)
                     } else {
                         checkNotNull(onOnce)(checkNotNull(draft.date))
                     }
@@ -194,8 +202,13 @@ internal fun ScheduleRuleForm(
                 { create(PickerTarget.DateRange) { SharedDateRange(TimeKind.DATES.label, currentDates()) } },
                 {
                     if (effectiveDates?.isEmpty() == true) error = "当前范围为空，请先调整边界"
-                    else apply(PickerTarget.DateRange, listOf(TimeChoice(null,
-                        SharedDateRange(TimeKind.DATES.label, effectiveDates ?: agenda.today..agenda.today))))
+                    else {
+                        draft = draft.withDates(effectiveDates ?: agenda.today..agenda.today, range?.value?.start)
+                        rangeId = null
+                        start = null
+                        end = null
+                        error = null
+                    }
                 },
                 label = TimeKind.DATES.label, hint = {
                     if (effectiveDates != null) {
@@ -216,7 +229,7 @@ internal fun ScheduleRuleForm(
                         if (effectiveDates.isEmpty()) Text("无匹配日期")
                     }
                 }) {
-                DateRangeFields(checkNotNull(draft.from), { draft = draft.copy(from = it); error = null },
+                DateRangeFields(checkNotNull(draft.from), { draft = draft.withStart(it); error = null },
                     checkNotNull(draft.through), { draft = draft.copy(through = it); error = null })
             }
             TimeFieldsScope(::lookup, ::choose, ::create) { error = null }.timeFields()
@@ -236,7 +249,7 @@ internal fun ScheduleRuleForm(
                         }
                     }
                     IntervalHint(if (repeatId != null) effectiveRepeat else repeat.value,
-                        if (rangeId != null) range?.value?.start else dateRange(checkNotNull(draft.from), checkNotNull(draft.through))?.start)
+                        if (rangeId != null) range?.value?.start else draft.intervalAnchor ?: dateRange(checkNotNull(draft.from), checkNotNull(draft.through))?.start)
                 }) {
                 key(revision) { RecurrenceEditor(repeat) { error = null } }
             }

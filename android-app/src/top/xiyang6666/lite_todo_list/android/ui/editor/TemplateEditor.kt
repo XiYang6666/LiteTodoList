@@ -150,7 +150,7 @@ internal fun TemplateEditor(
             EditorError(stringResource(R.string.invalid_zone).takeIf { errorField == "zone" })
             rules.forEachIndexed { ruleIndex, rule ->
                 RuleCard(stringResource(R.string.publication_rule), edit = { editing = ruleIndex }, duplicate = agenda.resolver.snapshot(rule)?.takeUnless { it.dates.isEmpty() }?.let { resolved -> {
-                    seed = Json.encodeToString(TodoPublicationRule(resolved.dates, resolved.repeat, resolved.times))
+                    seed = Json.encodeToString(resolved.literal())
                     editing = rules.size
                 } }, remove = {
                     errorField = null
@@ -175,8 +175,8 @@ internal fun TemplateEditor(
 internal data class PublicationValues(val dates: LocalDateRange?, val repeat: Recurrence?, val anchor: LocalDate?)
 
 internal fun TodoPublicationRule.displayValues(resolver: SharedTimeResolver?, useSnapshot: Boolean): PublicationValues =
-    if (useSnapshot || resolver == null) PublicationValues(dates, repeat, baseDates.start)
-    else PublicationValues(resolver.dates(dateRange), resolver.recurrence(recurrence), resolver.baseDates(dateRange)?.start)
+    if (useSnapshot || resolver == null) PublicationValues(dates, repeat, anchor)
+    else PublicationValues(resolver.dates(dateRange), resolver.recurrence(recurrence), intervalAnchor ?: resolver.baseDates(dateRange)?.start)
 
 @Composable
 internal fun PublicationRuleSummary(
@@ -221,9 +221,11 @@ private fun PublicationRuleEditor(
     val dates = rule?.let { agenda.resolver.dates(it.dateRange) } ?: agenda.today..agenda.today.plus(1, DateTimeUnit.YEAR)
     ScheduleRuleForm(
         agenda, actions, stringResource(R.string.publication_rule),
-        RuleDatesDraft(true, null, dates.start.toString(), dates.endInclusive.toString()),
+        RuleDatesDraft(true, null, dates.start.toString(), dates.endInclusive.toString(), rule?.intervalAnchor),
         rule?.dateRange, rule?.recurrence, close,
-        onRecurring = { range, repeat -> save(TodoPublicationRule(range, repeat, times.sorted().toSet())) },
+        onRecurring = { range, repeat, anchor ->
+            save(TodoPublicationRule(range, repeat, times.sorted().toSet(), intervalAnchor = anchor))
+        },
     ) {
         EditorBlock("发布时间") {
             // Keep the active wheel in place while its time changes.
