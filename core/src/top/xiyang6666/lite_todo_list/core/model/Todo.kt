@@ -27,4 +27,9 @@ data class Todo(
     fun isOverdueAt(now: Instant): Boolean = status == TodoStatus.INCOMPLETE && now >= deadline
 }
 
-enum class TodoStatus { INCOMPLETE, COMPLETED, SKIPPED }
+enum class TodoStatus {
+    INCOMPLETE, COMPLETED, SKIPPED;
+
+    fun allowsPublication(publishAt: Instant?, now: Instant): Boolean =
+        this == INCOMPLETE || publishAt == null || publishAt <= now
+}

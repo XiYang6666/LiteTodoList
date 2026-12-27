@@ -2,7 +2,9 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
+import top.xiyang6666.lite_todo_list.core.EditResult
 import top.xiyang6666.lite_todo_list.core.LiteTodoListCore
+import top.xiyang6666.lite_todo_list.core.RecordEdit
 import top.xiyang6666.lite_todo_list.core.model.DeadlineRule
 import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.Todo
@@ -49,6 +51,44 @@ class TodoPublicationTest {
         assertTrue(core.scheduledManualTodos().isEmpty())
         assertTrue(scheduled.isOverdueAt(scheduled.deadline))
         assertTrue(!scheduled.copy(status = TodoStatus.COMPLETED).isOverdueAt(scheduled.deadline))
+    }
+
+    @Test
+    fun schedulingRequiresTheCurrentStatusToBeIncompleteUnlessAlreadyPublished() {
+        for (status in listOf(TodoStatus.COMPLETED, TodoStatus.SKIPPED)) {
+            val core = LiteTodoListCore(clock = clock)
+            val original = Todo("task", "", clock.now() + 2.hours, TodoStatus.INCOMPLETE)
+            val id = core.saveTodo(original)
+            core.setTodoStatus(id, status)
+            val future = original.copy(publishAt = clock.now() + 1.hours)
+            assertFailsWith<IllegalArgumentException> {
+                core.saveEdited(id, RecordValue.Todo(original), RecordEdit.Task(future))
+            }
+            assertFailsWith<IllegalArgumentException> { core.saveTodo(future.copy(status = status), id) }
+            assertEquals(original.copy(status = status), core.todoList.single().item)
+            val boundary = original.copy(publishAt = clock.now())
+            core.saveEdited(id, RecordValue.Todo(original), RecordEdit.Task(boundary))
+            assertEquals(boundary.copy(status = status), core.todoList.single().item)
+            core.setTodoStatus(id, TodoStatus.INCOMPLETE)
+            assertEquals(EditResult.Saved(id), core.saveEdited(id, RecordValue.Todo(boundary), RecordEdit.Task(future)))
+            assertEquals(future, core.todoList.single().item)
+            core.saveEdited(null, null, RecordEdit.Task(future.copy(status = status)))
+            assertTrue(core.todoList.all { it.item == future })
+        }
+    }
+
+    @Test
+    fun futureCompletedOrSkippedTodosCanOnlyBeRestoredToIncomplete() {
+        for (status in listOf(TodoStatus.COMPLETED, TodoStatus.SKIPPED)) {
+            val todo = Todo("task", "", clock.now() + 2.hours, status, publishAt = clock.now() + 1.hours)
+            val record = VersionedRecord(Uuid.random(), 1, clock.now(), RecordValue.Todo(todo))
+            val store = MemoryStateStore(ClientState(records = mapOf(record.id.toString() to record)))
+            val core = LiteTodoListCore(store, clock)
+            assertFailsWith<IllegalArgumentException> { core.setTodoStatus(record.id, TodoStatus.SKIPPED) }
+            core.setTodoStatus(record.id, TodoStatus.INCOMPLETE)
+            assertEquals(todo.copy(status = TodoStatus.INCOMPLETE), core.todoList.single().item)
+            assertFailsWith<IllegalArgumentException> { core.setTodoStatus(record.id, TodoStatus.COMPLETED) }
+        }
     }
 
     @Test

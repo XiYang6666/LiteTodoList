@@ -702,15 +702,13 @@ private fun TodoMenu(todo: CalendarTodo, agenda: Agenda, actions: AgendaViewMode
             MenuAction(stringResource(R.string.action_edit), close, icon = R.drawable.ic_edit) { open("todo", todo.id) }
         }
         MenuAction(if (standalone) "复制" else "复制为独立待办", close, icon = R.drawable.ic_content_copy) { open("copy:todo", todo.id) }
-        if (todo.isPublishedAt(agenda.now)) {
-            when (todo.status) {
-                TodoStatus.INCOMPLETE -> MenuAction(if (standalone) "取消待办" else "取消本次待办", close, icon = R.drawable.ic_skip) {
-                    actions.setTodoStatus(todo, TodoStatus.SKIPPED)
-                }
-                TodoStatus.SKIPPED -> MenuAction("恢复为未完成", close, icon = R.drawable.ic_undo) {
-                    actions.setTodoStatus(todo, TodoStatus.INCOMPLETE)
-                }
-                TodoStatus.COMPLETED -> Unit
+        if (todo.isPublishedAt(agenda.now) && todo.status == TodoStatus.INCOMPLETE) {
+            MenuAction(if (standalone) "取消待办" else "取消本次待办", close, icon = R.drawable.ic_skip) {
+                actions.setTodoStatus(todo, TodoStatus.SKIPPED)
+            }
+        } else if (todo.showRestoreAction(agenda.now)) {
+            MenuAction("恢复为未完成", close, icon = R.drawable.ic_undo) {
+                actions.setTodoStatus(todo, TodoStatus.INCOMPLETE)
             }
         }
         if (standalone) {

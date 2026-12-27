@@ -175,7 +175,8 @@ class LiteTodoListCore(
             val todoId = Uuid.random()
             store.update { state ->
                 state.checkTarget(id, RecordValue.TodoTemplateHistory(expected))
-                state.applyEdit(todoId, null, RecordEdit.Task(todo), clock)
+                val published = todo.copy(categoryId = state.activeCategory(todo.categoryId))
+                state.save(todoId, RecordValue.Todo(published), clock)
             }
         }
 

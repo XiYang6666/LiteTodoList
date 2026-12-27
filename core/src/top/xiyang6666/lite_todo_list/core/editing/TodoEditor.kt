@@ -10,7 +10,8 @@ import top.xiyang6666.lite_todo_list.core.sync.*
 
 internal fun ClientState.setTodoStatus(id: Uuid, status: TodoStatus, clock: Clock): ClientState {
     val todo = (visibleValue(id.toString()) as? RecordValue.Todo)?.todo ?: error("Unknown todo")
-    require(todo.isPublishedAt(clock.now())) { "The todo has not been published" }
+    val restoring = status == TodoStatus.INCOMPLETE && todo.status != TodoStatus.INCOMPLETE
+    require(restoring || todo.isPublishedAt(clock.now())) { "The todo has not been published" }
     return stageRecord(id, RecordValue.Todo(todo.copy(status = status)), clock)
 }
 

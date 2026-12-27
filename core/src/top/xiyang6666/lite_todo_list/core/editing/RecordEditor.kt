@@ -25,25 +25,39 @@ internal fun ClientState.checkEdit(
     }
 }
 
+internal fun ClientState.activeCategory(id: Uuid?): Uuid? =
+    id?.takeIf { visibleValue(it.toString()) is RecordValue.Category }
+
 internal fun ClientState.applyEdit(id: Uuid, current: RecordValue?, edit: RecordEdit, clock: Clock): ClientState {
-    val category = when (edit) {
+    val requested = when (edit) {
         is RecordEdit.Task -> edit.todo.categoryId
         is RecordEdit.Schedule -> edit.event.categoryId
         is RecordEdit.Template -> edit.template.categoryId
         else -> null
     }
-    require(category == null || visibleValue(category.toString()) is RecordValue.Category) { "分类已被删除，请重新选择" }
+    val category = activeCategory(requested)
+    if (category != requested) {
+        // Only a reference inherited from this record may silently become uncategorized.
+        val inherited = when (current) {
+            is RecordValue.Todo -> current.todo.categoryId
+            is RecordValue.Event -> current.event.categoryId
+            is RecordValue.TodoTemplateHistory -> current.history.revisions.last { it.template != null }.template?.categoryId
+            else -> null
+        }
+        require(requested == inherited) { "分类已被删除，请重新选择" }
+    }
     return when (edit) {
         is RecordEdit.Task -> {
             val previous = (current as? RecordValue.Todo)?.todo
             val todo = edit.todo.copy(
                 status = previous?.status ?: TodoStatus.INCOMPLETE,
+                categoryId = category,
                 immediateSource = if (previous == null) edit.todo.immediateSource else previous.immediateSource,
             )
             save(id, RecordValue.Todo(todo), clock)
         }
-        is RecordEdit.Schedule -> saveSchedule(id, current, edit.event, clock)
-        is RecordEdit.Template -> reviseTemplate(id, edit.template, clock)
+        is RecordEdit.Schedule -> saveSchedule(id, current, edit.event.copy(categoryId = category), clock)
+        is RecordEdit.Template -> reviseTemplate(id, edit.template.copy(categoryId = category), clock)
         is RecordEdit.Category -> {
             require(current == null || current is RecordValue.Category)
             val created = current?.category?.createdAt ?: clock.now()
@@ -63,6 +77,11 @@ internal fun ClientState.save(id: Uuid, value: RecordValue, clock: Clock): Clien
     require(id != SETTINGS_ID && id != CATEGORY_ORDER_ID)
     val current = visibleValue(id.toString())
     require(current == null || current::class == value::class) { "A record cannot change its type" }
+    if (value is RecordValue.Todo) {
+        require(value.todo.status.allowsPublication(value.todo.publishAt, clock.now())) {
+            "请先恢复为未完成，再设置未来的发布时间"
+        }
+    }
     return stageRecord(id, value, clock)
 }
 

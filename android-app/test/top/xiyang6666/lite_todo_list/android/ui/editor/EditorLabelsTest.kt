@@ -13,6 +13,7 @@ import top.xiyang6666.lite_todo_list.core.model.Recurrence
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceCondition
 import top.xiyang6666.lite_todo_list.core.model.RecurrenceConditionGroup
 import top.xiyang6666.lite_todo_list.core.model.TodoPublicationRule
+import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import top.xiyang6666.lite_todo_list.core.record.EventResolver
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -84,10 +85,18 @@ class EditorLabelsTest {
     @Test
     fun validationSelectsTheMessageForTheAffectedField() {
         val deadline = Instant.parse("2026-12-13T00:00:00Z")
-        assertEquals(TodoInputError.DEADLINE, validateTodoTimes(deadline, false, true, null))
-        assertEquals(TodoInputError.PUBLICATION, validateTodoTimes(deadline, true, true, null))
-        assertEquals(TodoInputError.ORDER, validateTodoTimes(deadline, true, true, deadline))
-        assertNull(validateTodoTimes(deadline, true, false, null))
-        assertNull(validateTodoTimes(deadline, true, true, Instant.parse("2026-12-12T23:59:59Z")))
+        val now = Instant.parse("2026-12-12T12:00:00Z")
+        val future = Instant.parse("2026-12-12T23:59:59Z")
+        val open = TodoStatus.INCOMPLETE
+        assertEquals(TodoInputError.DEADLINE, validateTodoTimes(null, true, null, open, now))
+        assertEquals(TodoInputError.PUBLICATION, validateTodoTimes(deadline, true, null, open, now))
+        assertEquals(TodoInputError.ORDER, validateTodoTimes(deadline, true, deadline, open, now))
+        assertNull(validateTodoTimes(deadline, false, null, open, now))
+        assertNull(validateTodoTimes(deadline, true, future, open, now))
+        for (status in listOf(TodoStatus.COMPLETED, TodoStatus.SKIPPED)) {
+            assertEquals(TodoInputError.STATUS, validateTodoTimes(deadline, true, future, status, now))
+            assertNull(validateTodoTimes(deadline, true, now, status, now))
+            assertNull(validateTodoTimes(deadline, false, null, status, now))
+        }
     }
 }

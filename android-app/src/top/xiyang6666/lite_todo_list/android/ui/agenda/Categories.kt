@@ -83,7 +83,8 @@ internal class CategoryPicker(
 
 @Composable
 internal fun rememberCategoryPicker(initial: Uuid?, actions: AgendaViewModel): CategoryPicker {
-    val original by rememberSaveable { mutableStateOf(initial?.toString()) }
+    val categories = LocalCategories.current
+    val original by rememberSaveable { mutableStateOf(initial?.takeIf { it in categories }?.toString()) }
     var value by rememberSaveable { mutableStateOf(original) }
     return CategoryPicker(value?.let(Uuid::parse), value != original, actions) { value = it?.toString() }
 }

@@ -37,6 +37,20 @@ class AgendaTest {
     private val workspaceId = kotlin.uuid.Uuid.random()
 
     @Test
+    fun restoreMenuCoversUnpublishedStandaloneTodosWithoutUnlockingScheduledOccurrences() {
+        val now = Instant.parse("2026-12-09T09:00:00Z")
+        val task = Todo("报告", "", now + 2.hours, TodoStatus.COMPLETED, now + 1.hours).asCalendarTodo("task")
+        assertTrue(task.showRestoreAction(now))
+        assertTrue(!task.showRestoreAction(now + 1.hours))
+        assertTrue(!task.copy(status = TodoStatus.INCOMPLETE).showRestoreAction(now))
+        val skipped = task.copy(status = TodoStatus.SKIPPED)
+        assertTrue(skipped.showRestoreAction(now))
+        val occurrence = skipped.copy(id = "template/publication")
+        assertTrue(!occurrence.showRestoreAction(now))
+        assertTrue(occurrence.showRestoreAction(now + 1.hours))
+    }
+
+    @Test
     fun immediateAndAutomaticPublicationsAtTheSameTimeRemainDistinct() {
         val now = Instant.parse("2026-12-09T09:00:00Z")
         val core = LiteTodoListCore(clock = object : Clock { override fun now() = now })

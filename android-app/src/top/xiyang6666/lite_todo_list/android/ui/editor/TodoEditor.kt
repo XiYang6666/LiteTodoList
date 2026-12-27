@@ -38,6 +38,7 @@ import top.xiyang6666.lite_todo_list.android.ui.components.EditorPage
 import top.xiyang6666.lite_todo_list.android.ui.components.EditorSave
 import top.xiyang6666.lite_todo_list.android.ui.components.TimeField
 import top.xiyang6666.lite_todo_list.core.model.Todo
+import top.xiyang6666.lite_todo_list.core.model.TodoStatus
 import kotlin.time.Instant
 
 internal fun todoDeadline(date: LocalDate, time: String, zone: TimeZone): Instant? {
@@ -46,7 +47,7 @@ internal fun todoDeadline(date: LocalDate, time: String, zone: TimeZone): Instan
     return local.toInstant(zone).takeIf { it.toLocalDateTime(zone) == local }
 }
 
-internal enum class TodoInputError { TITLE, DEADLINE, PUBLICATION, ORDER }
+internal enum class TodoInputError { TITLE, DEADLINE, PUBLICATION, ORDER, STATUS }
 
 @Composable
 private fun TodoInputError.message() = stringResource(when (this) {
@@ -54,12 +55,16 @@ private fun TodoInputError.message() = stringResource(when (this) {
     TodoInputError.DEADLINE -> R.string.invalid_local_deadline
     TodoInputError.PUBLICATION -> R.string.invalid_local_publication
     TodoInputError.ORDER -> R.string.publication_before_deadline
+    TodoInputError.STATUS -> R.string.restore_before_scheduling
 })
 
-internal fun validateTodoTimes(deadline: Instant, validDeadline: Boolean, scheduled: Boolean, publishAt: Instant?): TodoInputError? = when {
-    !validDeadline -> TodoInputError.DEADLINE
+internal fun validateTodoTimes(
+    deadline: Instant?, scheduled: Boolean, publishAt: Instant?, status: TodoStatus, now: Instant,
+): TodoInputError? = when {
+    deadline == null -> TodoInputError.DEADLINE
     scheduled && publishAt == null -> TodoInputError.PUBLICATION
     publishAt != null && publishAt >= deadline -> TodoInputError.ORDER
+    !status.allowsPublication(publishAt, now) -> TodoInputError.STATUS
     else -> null
 }
 
@@ -118,16 +123,14 @@ internal fun TodoEditor(
             }
             val deadline = if (todo != null && zone == defaultZone && date == initialDate && timeText == initialTime) todo.deadline
                 else todoDeadline(date, timeText, zone)
-            if (deadline == null) {
-                error = TodoInputError.DEADLINE
-                return@submit
-            }
             val publishAt = publication?.let {
                 if (zone == defaultZone && it == initialPublication) todo.publishAt
                 else it.toInstant(zone).takeIf { instant -> instant.toLocalDateTime(zone) == it }
             }
-            error = validateTodoTimes(deadline, true, scheduled, publishAt)
-            if (error == null) onSave(title.trim(), description.trim(), deadline, publishAt, timeText == END_OF_DAY_TIME ||
+            val status = if (copying || todo == null) TodoStatus.INCOMPLETE else todo.status
+            error = validateTodoTimes(deadline, scheduled, publishAt, status, now)
+            if (error != null || deadline == null) return@submit
+            onSave(title.trim(), description.trim(), deadline, publishAt, timeText == END_OF_DAY_TIME ||
                 (todo?.deadlineAtEndOfDay == true && todo.deadline == deadline && !endsDay))
         },
     ) {
@@ -166,7 +169,9 @@ internal fun TodoEditor(
                         publicationDate = it.toString(); error = null
                     }
                     TimeField("发布时间", publicationTime, enabled = canEdit) { publicationTime = it; error = null }
-                    EditorError(message.takeIf { error == TodoInputError.PUBLICATION || error == TodoInputError.ORDER })
+                    EditorError(message.takeIf {
+                        error == TodoInputError.PUBLICATION || error == TodoInputError.ORDER || error == TodoInputError.STATUS
+                    })
                 }
                 TextButton(onClick = { scheduled = !scheduled; error = null }, enabled = canEdit) {
                     Text(if (scheduled) "取消定时发布" else "设置定时发布")

@@ -222,6 +222,10 @@ internal fun Agenda.publicationCounts(id: Uuid, history: TodoTemplateHistory): L
 
 internal val CalendarTodo.isTemplateOccurrence: Boolean get() = '/' in id
 
+internal fun CalendarTodo.showRestoreAction(now: Instant): Boolean =
+    if (isPublishedAt(now)) status == TodoStatus.SKIPPED
+    else !isTemplateOccurrence && status != TodoStatus.INCOMPLETE
+
 internal fun LiteTodoListCore.setTodoStatus(todo: CalendarTodo, status: TodoStatus) {
     val id = Uuid.parse(todo.id.substringBefore('/'))
     if (todo.isTemplateOccurrence) setTodoStatus(TodoOccurrenceId(id, checkNotNull(todo.publishAt)), status)

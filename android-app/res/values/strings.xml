@@ -31,6 +31,7 @@
     <string name="invalid_local_deadline">该时区没有这个截止时间</string>
     <string name="invalid_local_publication">该时区没有这个发布时间</string>
     <string name="publication_before_deadline">发布时间必须早于截止时间</string>
+    <string name="restore_before_scheduling">请先恢复为未完成，再设置未来的发布时间</string>
     <string name="calendar_settings">日历设置</string>
     <string name="sync_settings">同步设置</string>
     <string name="saving">保存中…</string>
