@@ -107,7 +107,7 @@ class SyncServer(
             operation.value
         } else {
             require(previous == null || previous is RecordValue.TodoTemplateHistory)
-            val prefix = (previous as? RecordValue.TodoTemplateHistory)?.history?.revisions.orEmpty()
+            val prefix = previous?.history?.revisions.orEmpty()
             require(prefix.size == append.offset) { "Template revision count changed" }
             RecordValue.TodoTemplateHistory(TodoTemplateHistory(prefix + append.revisions))
         }
