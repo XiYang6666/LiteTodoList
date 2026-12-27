@@ -82,6 +82,29 @@ class ScheduleQueueSyncTest {
     }
 
     @Test
+    fun laterRemoteRevisionAfterLostReplyConflictsWithoutBlockingOtherRecords() {
+        val clock = TestClock(1)
+        val client = LiteTodoListCore(clock = clock)
+        val other = LiteTodoListCore(clock = clock)
+        val id = client.saveTodoTemplate(template)
+        assertFailsWith<IllegalStateException> {
+            client.synchronize(workspaceId) { transport.exchange(it); error("lost reply") }
+        }
+        other.synchronize(workspaceId, transport)
+        clock.moveTo(2)
+        other.saveTodoTemplate(template.copy(title = "Remote"), id)
+        other.synchronize(workspaceId, transport)
+        clock.moveTo(3)
+        client.saveTodoTemplate(template.copy(title = "Local"), id)
+        client.saveEvent(event)
+        client.synchronize(workspaceId, transport)
+        assertEquals(id, client.conflicts.single().recordId)
+        other.synchronize(workspaceId, transport)
+        assertEquals("Remote", other.todoTemplates.single().item.title)
+        assertEquals(event, other.eventList.single().item)
+    }
+
+    @Test
     fun templateUploadsIntermediateRevisionsAndStopTogether() {
         val clock = TestClock(1)
         val client = LiteTodoListCore(clock = clock)

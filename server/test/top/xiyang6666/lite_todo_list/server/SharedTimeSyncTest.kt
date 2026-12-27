@@ -30,6 +30,42 @@ class SharedTimeSyncTest {
     private val dates = day..end
 
     @Test
+    fun retryRebasesAnOfflineEditOntoTheServerRefreshedTemplate() {
+        var now = Instant.parse("2026-12-14T07:00:00Z")
+        val clock = object : Clock { override fun now() = now }
+        val server = SyncServer(MemoryStateStore(ServerState()), clock)
+        val workspace = server.workspace("user").workspaceId
+        val tx = SyncTransport { server.exchange("user", it) }
+        val store = MemoryStateStore(ClientState())
+        val a = LiteTodoListCore(store, clock)
+        val b = LiteTodoListCore(clock = clock)
+        val range = a.saveSharedTime(SharedDateRange("Dates", dates))
+        a.synchronize(workspace, tx)
+        b.synchronize(workspace, tx)
+        b.saveSharedTime(SharedDateRange("Dates", day..day), range)
+        b.synchronize(workspace, tx)
+        val rule = TodoPublicationRule(FieldValue.Reference(range), FieldValue.Literal(Recurrence.Daily), setOf(LocalTime(8, 0)))
+        val template = TodoTemplate("Read", "", listOf(rule), "UTC", DeadlineRule.Elapsed(1.hours))
+        val id = a.saveTodoTemplate(template)
+        assertFailsWith<IllegalStateException> {
+            a.synchronize(workspace) { tx.exchange(it); error("lost reply") }
+        }
+        now += 1.hours
+        a.saveTodoTemplate(template.copy(title = "Edited"), id)
+        a.saveTodo(Todo("Independent", "", now + 1.hours, TodoStatus.INCOMPLETE))
+        val restarted = LiteTodoListCore(MemoryStateStore(Json.decodeFromString<ClientState>(Json.encodeToString(store.read()))), clock)
+        restarted.synchronize(workspace, tx)
+        b.synchronize(workspace, tx)
+        assertEquals(0, restarted.syncSummary.pendingCount)
+        assertTrue(restarted.conflicts.isEmpty())
+        assertEquals(restarted.todoTemplateHistories, b.todoTemplateHistories)
+        val history = b.todoTemplateHistories.single().item
+        assertEquals(listOf("Read", "Read", "Edited"), history.revisions.map { it.template?.title })
+        assertEquals(day..day, history.current!!.rules.single().dates)
+        assertEquals("Independent", b.todoList.single().item.title)
+    }
+
+    @Test
     fun keepingConcurrentTemplateEditKeepsTheLatestSharedRange() {
         var instant = Instant.parse("2026-12-14T07:00:00Z")
         val clock = object : Clock { override fun now() = instant }
